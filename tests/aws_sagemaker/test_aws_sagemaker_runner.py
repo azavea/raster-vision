@@ -1,14 +1,15 @@
 import os
 import unittest
-
-from sagemaker.workflow.pipeline import Pipeline as SageMakerPipeline
-from sagemaker.workflow.steps import ProcessingStep, TrainingStep
-
-from rastervision.pipeline import rv_config_ as rv_config
-from rastervision.aws_sagemaker.aws_sagemaker_runner import AWSSageMakerRunner
+from typing import cast
 
 import boto3
 from moto import mock_aws
+from sagemaker.workflow.pipeline import Pipeline as SageMakerPipeline
+from sagemaker.workflow.steps import ProcessingStep, Step, TrainingStep
+
+from rastervision.aws_sagemaker.aws_sagemaker_runner import AWSSageMakerRunner
+from rastervision.pipeline import rv_config_ as rv_config
+from rastervision.pipeline.pipeline import Pipeline
 
 
 class MockRVPipelineConfig:
@@ -45,11 +46,12 @@ class TestAWSSageMakerRunner(unittest.TestCase):
                 SAGEMAKER_use_spot_instances='yes',
                 SAGEMAKER_spot_instance_max_wait_time='86400',
                 SAGEMAKER_max_run_time='86400',
-            ))
+            )
+        )
         os.environ['AWS_DEFAULT_REGION'] = 'us-east-1'
 
     def test_build_pipeline(self):
-        pipeline = MockRVPipeline()
+        pipeline = cast(Pipeline, MockRVPipeline())
         runner = AWSSageMakerRunner()
         rv_config.set_verbosity(4)
         sagemaker_pipeline = runner.build_pipeline(
@@ -61,22 +63,27 @@ class TestAWSSageMakerRunner(unittest.TestCase):
         )
         self.assertIsInstance(sagemaker_pipeline, SageMakerPipeline)
         self.assertEqual(len(sagemaker_pipeline.steps), 6)
+        steps = cast(list[Step], sagemaker_pipeline.steps)
         # chip #1
-        self.assertIsInstance(sagemaker_pipeline.steps[0], ProcessingStep)
+        self.assertIsInstance(steps[0], ProcessingStep)
         # chip #2
-        self.assertIsInstance(sagemaker_pipeline.steps[1], ProcessingStep)
+        self.assertIsInstance(steps[1], ProcessingStep)
         # train
-        self.assertIsInstance(sagemaker_pipeline.steps[2], TrainingStep)
-        self.assertEqual(len(sagemaker_pipeline.steps[2].depends_on), 2)
+        self.assertIsInstance(steps[2], TrainingStep)
+        assert steps[2].depends_on is not None
+        self.assertEqual(len(steps[2].depends_on), 2)
         # predict #1
-        self.assertIsInstance(sagemaker_pipeline.steps[3], ProcessingStep)
-        self.assertEqual(len(sagemaker_pipeline.steps[3].depends_on), 3)
+        self.assertIsInstance(steps[3], ProcessingStep)
+        assert steps[3].depends_on is not None
+        self.assertEqual(len(steps[3].depends_on), 3)
         # predict #2
-        self.assertIsInstance(sagemaker_pipeline.steps[4], ProcessingStep)
-        self.assertEqual(len(sagemaker_pipeline.steps[4].depends_on), 3)
+        self.assertIsInstance(steps[4], ProcessingStep)
+        assert steps[4].depends_on is not None
+        self.assertEqual(len(steps[4].depends_on), 3)
         # eval
-        self.assertIsInstance(sagemaker_pipeline.steps[5], ProcessingStep)
-        self.assertEqual(len(sagemaker_pipeline.steps[5].depends_on), 5)
+        self.assertIsInstance(steps[5], ProcessingStep)
+        assert steps[5].depends_on is not None
+        self.assertEqual(len(steps[5].depends_on), 5)
 
 
 if __name__ == '__main__':

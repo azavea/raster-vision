@@ -1,5 +1,5 @@
-from typing import TYPE_CHECKING, Any, Sequence
 import logging
+from typing import TYPE_CHECKING, Any, Sequence, cast
 
 import numpy as np
 from xarray import DataArray
@@ -7,11 +7,12 @@ from xarray import DataArray
 from rastervision.core.box import Box
 from rastervision.core.data.crs_transformer import RasterioCRSTransformer
 from rastervision.core.data.raster_source import RasterSource
-from rastervision.core.data.utils import parse_array_slices_Nd, fill_overflow
+from rastervision.core.data.utils import fill_overflow, parse_array_slices_Nd
 
 if TYPE_CHECKING:
     from pystac import Item, ItemCollection
-    from rastervision.core.data import RasterTransformer, CRSTransformer
+
+    from rastervision.core.data import CRSTransformer, RasterTransformer
 
 log = logging.getLogger(__name__)
 
@@ -19,13 +20,15 @@ log = logging.getLogger(__name__)
 class XarraySource(RasterSource):
     """A RasterSource for reading an Xarry DataArray."""
 
-    def __init__(self,
-                 data_array: DataArray,
-                 crs_transformer: 'CRSTransformer',
-                 raster_transformers: list['RasterTransformer'] = [],
-                 channel_order: Sequence[int] | None = None,
-                 bbox: Box | None = None,
-                 temporal: bool = False):
+    def __init__(
+        self,
+        data_array: DataArray,
+        crs_transformer: 'CRSTransformer',
+        raster_transformers: list['RasterTransformer'] = [],
+        channel_order: Sequence[int] | None = None,
+        bbox: Box | None = None,
+        temporal: bool = False,
+    ):
         """Constructor.
 
         Args:
@@ -49,12 +52,14 @@ class XarraySource(RasterSource):
             if set(data_array.dims) != {'x', 'y', 'band', 'time'}:
                 raise ValueError(
                     'If temporal=True, data_array must have 4 dimensions: '
-                    '"x", "y", "band", and "time" (in any order).')
+                    '"x", "y", "band", and "time" (in any order).'
+                )
         else:
             if set(data_array.dims) != {'x', 'y', 'band'}:
                 raise ValueError(
                     'If temporal=False, data_array must have 3 dimensions: '
-                    '"x", "y", and "band" (in any order).')
+                    '"x", "y", and "band" (in any order).'
+                )
 
         self.data_array = data_array.transpose(..., 'y', 'x', 'band')
         self.ndim = data_array.ndim
@@ -63,9 +68,9 @@ class XarraySource(RasterSource):
 
         num_channels_raw = len(data_array.band)
         if channel_order is None:
-            channel_order = np.arange(num_channels_raw, dtype=int)
+            channel_order_arr = np.arange(num_channels_raw, dtype=int)
         else:
-            channel_order = np.array(channel_order, dtype=int)
+            channel_order_arr = np.array(channel_order, dtype=int)
 
         height, width = len(data_array.y), len(data_array.x)
         self.full_extent = Box(0, 0, height, width)
@@ -74,29 +79,35 @@ class XarraySource(RasterSource):
         else:
             if bbox not in self.full_extent:
                 new_bbox = bbox.intersection(self.full_extent)
-                log.warning(f'Clipping ({bbox}) to the DataArray\'s '
-                            f'full extent ({self.full_extent}). '
-                            f'New bbox={new_bbox}')
+                log.warning(
+                    f"Clipping ({bbox}) to the DataArray's "
+                    f'full extent ({self.full_extent}). '
+                    f'New bbox={new_bbox}'
+                )
                 bbox = new_bbox
 
         super().__init__(
-            channel_order=channel_order,
+            channel_order=channel_order_arr,
             num_channels_raw=num_channels_raw,
             dtype_raw=dtype_raw,
             raster_transformers=raster_transformers,
-            bbox=bbox)
+            bbox=bbox,
+        )
 
     @classmethod
     def from_stac(
-            cls,
-            item_or_item_collection: 'Item | ItemCollection',
-            raster_transformers: list['RasterTransformer'] = [],
-            channel_order: Sequence[int] | None = None,
-            bbox: Box | tuple[int, int, int, int] | None = None,
-            bbox_map_coords: Box | tuple[int, int, int, int] | None = None,
-            temporal: bool = False,
-            allow_streaming: bool = False,
-            stackstac_args: dict = dict(rescale=False)) -> 'XarraySource':
+        cls,
+        item_or_item_collection: 'Item | ItemCollection',
+        raster_transformers: list['RasterTransformer'] = [],
+        channel_order: Sequence[int] | None = None,
+        bbox: Box | tuple[int, int, int, int] | None = None,
+        bbox_map_coords: Box[float]
+        | tuple[float, float, float, float]
+        | None = None,
+        temporal: bool = False,
+        allow_streaming: bool = False,
+        stackstac_args: dict = dict(rescale=False),
+    ) -> 'XarraySource':
         """Construct an ``XarraySource`` from a STAC Item or ItemCollection.
 
         Args:
@@ -133,17 +144,22 @@ class XarraySource(RasterSource):
 
         if not allow_streaming:
             from humanize import naturalsize
-            log.info('Loading the full DataArray into memory '
-                     f'({naturalsize(data_array.nbytes)}).')
+
+            log.info(
+                'Loading the full DataArray into memory '
+                f'({naturalsize(data_array.nbytes)}).'
+            )
             data_array.load()
 
         crs_transformer = RasterioCRSTransformer(
-            transform=data_array.transform, image_crs=data_array.crs)
+            transform=data_array.transform, image_crs=data_array.crs
+        )
 
         if bbox is not None:
             if bbox_map_coords is not None:
-                raise ValueError('Specify either bbox or bbox_map_coords, '
-                                 'but not both.')
+                raise ValueError(
+                    'Specify either bbox or bbox_map_coords, but not both.'
+                )
             bbox = Box(*bbox)
         elif bbox_map_coords is not None:
             bbox_map_coords = Box(*bbox_map_coords)
@@ -157,11 +173,12 @@ class XarraySource(RasterSource):
             raster_transformers=raster_transformers,
             channel_order=channel_order,
             bbox=bbox,
-            temporal=temporal)
+            temporal=temporal,
+        )
         return raster_source
 
     @property
-    def shape(self) -> tuple[int, int, int]:
+    def shape(self) -> tuple[int, ...]:
         """Shape of the raster as a (height, width, num_channels) tuple."""
         H, W = self.bbox.size
         if self.temporal:
@@ -170,14 +187,16 @@ class XarraySource(RasterSource):
         return H, W, self.num_channels
 
     @property
-    def crs_transformer(self) -> RasterioCRSTransformer:
+    def crs_transformer(self) -> 'CRSTransformer':
         return self._crs_transformer
 
-    def _get_chip(self,
-                  window: Box,
-                  bands: int | Sequence[int] | slice = slice(None),
-                  time: int | Sequence[int] | slice = slice(None),
-                  out_shape: tuple[int, ...] | None = None) -> np.ndarray:
+    def _get_chip(
+        self,
+        window: Box,
+        bands: int | Sequence[int] | np.ndarray | slice = slice(None),
+        time: int | Sequence[int] | slice = slice(None),
+        out_shape: tuple[int, int] | None = None,
+    ) -> np.ndarray:
         window = window.to_global_coords(self.bbox)
 
         window_within_bbox = window.intersection(self.bbox)
@@ -185,16 +204,19 @@ class XarraySource(RasterSource):
         yslice, xslice = window_within_bbox.to_slices()
         if self.temporal:
             chip = self.data_array.isel(
-                x=xslice, y=yslice, band=bands, time=time).to_numpy()
+                x=xslice, y=yslice, band=bands, time=time
+            ).to_numpy()
         else:
             chip = self.data_array.isel(
-                x=xslice, y=yslice, band=bands).to_numpy()
+                x=xslice, y=yslice, band=bands
+            ).to_numpy()
 
         if window != window_within_bbox:
             *batch_dims, h, w, c = chip.shape
             # coords of window_within_bbox within window
             yslice, xslice = window_within_bbox.to_local_coords(
-                window).to_slices()
+                window
+            ).to_slices()
             tmp = np.zeros((*batch_dims, *window.size, c))
             tmp[..., yslice, xslice, :] = chip
             chip = tmp
@@ -204,11 +226,13 @@ class XarraySource(RasterSource):
             chip = self.resize(chip, out_shape)
         return chip
 
-    def get_chip(self,
-                 window: Box,
-                 bands: int | Sequence[int] | slice | None = None,
-                 time: int | Sequence[int] | slice = slice(None),
-                 out_shape: tuple[int, ...] | None = None) -> np.ndarray:
+    def get_chip(
+        self,
+        window: Box,
+        bands: int | Sequence[int] | slice | None = None,
+        time: int | Sequence[int] | slice = slice(None),
+        out_shape: tuple[int, int] | None = None,
+    ) -> np.ndarray:
         """Read a chip specified by a window from the file.
 
         Args:
@@ -224,11 +248,12 @@ class XarraySource(RasterSource):
             np.ndarray: A chip of shape (height, width, channels).
         """
         if bands is None or bands == slice(None):
-            bands = self.channel_order
+            selected_bands = self.channel_order
         else:
-            bands = self.channel_order[bands]
+            selected_bands = cast(np.ndarray, self.channel_order)[bands]
         chip = self._get_chip(
-            window, bands=bands, time=time, out_shape=out_shape)
+            window, bands=selected_bands, time=time, out_shape=out_shape
+        )
         for transformer in self.raster_transformers:
             chip = transformer.transform(chip)
         return chip
@@ -238,12 +263,13 @@ class XarraySource(RasterSource):
             return self.get_chip(key)
 
         window, dim_slices = parse_array_slices_Nd(
-            key, extent=self.extent, dims=self.ndim)
+            key, extent=self.extent, dims=self.ndim
+        )
         if self.temporal:
             t, h, w, c = dim_slices
         else:
             h, w, c = dim_slices
-            t = None
+            t = slice(None)
 
         out_shape = None
         if h.step is not None or w.step is not None:

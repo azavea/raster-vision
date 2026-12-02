@@ -1,14 +1,14 @@
 """Defines abstract base evaluation class for all tasks."""
 
-from typing import TYPE_CHECKING, Any
-from abc import (ABC, abstractmethod)
 import copy
 import json
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from rastervision.pipeline.file_system import str_to_file
 from rastervision.core.data.utils import ensure_json_serializable
+from rastervision.pipeline.file_system import str_to_file
 
 if TYPE_CHECKING:
     from rastervision.core.evaluation import ClassEvaluationItem
@@ -47,7 +47,9 @@ class ClassificationEvaluation(ABC):
             dict | list: Class-wise and (if available) scene-wise
             evaluations.
         """
-        out = [item.to_json() for item in self.class_to_eval_item.values()]
+        out: dict | list = [
+            item.to_json() for item in self.class_to_eval_item.values()
+        ]
         if self.avg_item:
             out.append(self.avg_item)
 
@@ -69,12 +71,13 @@ class ClassificationEvaluation(ABC):
             output_uri: string URI for the file to write.
         """
         json_str = json.dumps(
-            ensure_json_serializable(self.to_json()), indent=4)
+            ensure_json_serializable(self.to_json()), indent=4
+        )
         str_to_file(json_str, output_uri)
 
-    def merge(self,
-              other: 'ClassificationEvaluation',
-              scene_id: str | None = None) -> None:
+    def merge(
+        self, other: 'ClassificationEvaluation', scene_id: str | None = None
+    ) -> None:
         """Merge Evaluation for another Scene into this one.
 
         This is useful for computing the average metrics of a set of scenes.
@@ -133,7 +136,7 @@ class ClassificationEvaluation(ABC):
             'metrics': avg_metrics,
             'gt_count': gt_count,
             'pred_count': pred_count,
-            'count_error': count_error
+            'count_error': count_error,
         }
         if self.conf_mat is not None:
             cm = self.conf_mat

@@ -1,4 +1,5 @@
-# flake8: noqa
+# The order of these imports matters (to avoid circular imports).
+# isort: skip_file
 
 TRAIN = 'train'
 VALIDATION = 'validation'
@@ -15,21 +16,21 @@ from rastervision.core.rv_pipeline.object_detection_config import *
 from rastervision.core.rv_pipeline.utils import *
 
 __all__ = [
-    RVPipeline.__name__,
-    RVPipelineConfig.__name__,
-    ChipClassification.__name__,
-    ChipClassificationConfig.__name__,
-    SemanticSegmentation.__name__,
-    SemanticSegmentationConfig.__name__,
-    SemanticSegmentationChipOptions.__name__,
-    SemanticSegmentationPredictOptions.__name__,
-    ObjectDetection.__name__,
-    ObjectDetectionConfig.__name__,
-    ObjectDetectionWindowSamplingConfig.__name__,
-    ObjectDetectionChipOptions.__name__,
-    ObjectDetectionPredictOptions.__name__,
-    ChipOptions.__name__,
-    WindowSamplingConfig.__name__,
-    WindowSamplingMethod.__name__,
-    PredictOptions.__name__,
+    'RVPipeline',
+    'RVPipelineConfig',
+    'ChipClassification',
+    'ChipClassificationConfig',
+    'SemanticSegmentation',
+    'SemanticSegmentationConfig',
+    'SemanticSegmentationChipOptions',
+    'SemanticSegmentationPredictOptions',
+    'ObjectDetection',
+    'ObjectDetectionConfig',
+    'ObjectDetectionWindowSamplingConfig',
+    'ObjectDetectionChipOptions',
+    'ObjectDetectionPredictOptions',
+    'ChipOptions',
+    'WindowSamplingConfig',
+    'WindowSamplingMethod',
+    'PredictOptions',
 ]

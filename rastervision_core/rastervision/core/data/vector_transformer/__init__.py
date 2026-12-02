@@ -1,4 +1,6 @@
-# flake8: noqa
+# The order of these imports matters (to avoid circular imports).
+# isort: skip_file
+
 from rastervision.core.data.vector_transformer.vector_transformer import *
 from rastervision.core.data.vector_transformer.vector_transformer_config import *
 from rastervision.core.data.vector_transformer.class_inference_transformer import *
@@ -9,12 +11,12 @@ from rastervision.core.data.vector_transformer.shift_transformer import *
 from rastervision.core.data.vector_transformer.shift_transformer_config import *
 
 __all__ = [
-    VectorTransformer.__name__,
-    VectorTransformerConfig.__name__,
-    BufferTransformer.__name__,
-    BufferTransformerConfig.__name__,
-    ClassInferenceTransformer.__name__,
-    ClassInferenceTransformerConfig.__name__,
-    ShiftTransformer.__name__,
-    ShiftTransformerConfig.__name__,
+    'VectorTransformer',
+    'VectorTransformerConfig',
+    'BufferTransformer',
+    'BufferTransformerConfig',
+    'ClassInferenceTransformer',
+    'ClassInferenceTransformerConfig',
+    'ShiftTransformer',
+    'ShiftTransformerConfig',
 ]

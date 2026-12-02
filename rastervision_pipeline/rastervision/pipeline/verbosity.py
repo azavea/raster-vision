@@ -1,5 +1,6 @@
 class Verbosity:
     """Verbosity level for the sake of logging."""
+
     QUIET = 0
     NORMAL = 1
     VERBOSE = 2
@@ -7,7 +8,8 @@ class Verbosity:
     DEBUG = 4
 
     @staticmethod
-    def get() -> 'Verbosity':
+    def get() -> int:
         """Get the verbosity from RVConfig."""
         from rastervision.pipeline import rv_config_ as rv_config
+
         return rv_config.get_verbosity()

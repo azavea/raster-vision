@@ -2,10 +2,12 @@ import unittest
 
 import numpy as np
 
-from rastervision.core.data.raster_transformer import (
-    RGBClassTransformer, RGBClassTransformerConfig)
-from rastervision.core.data.utils import color_to_triple
 from rastervision.core.data.class_config import ClassConfig
+from rastervision.core.data.raster_transformer import (
+    RGBClassTransformer,
+    RGBClassTransformerConfig,
+)
+from rastervision.core.data.utils import color_to_triple
 
 
 class TestRGBClassTransformerConfig(unittest.TestCase):
@@ -19,7 +21,8 @@ class TestRGBClassTransformerConfig(unittest.TestCase):
 class TestRGBClassTransformer(unittest.TestCase):
     def setUp(self):
         self.class_config = ClassConfig(
-            names=['a', 'b', 'c'], colors=['red', 'green', 'blue'])
+            names=['a', 'b', 'c'], colors=['red', 'green', 'blue']
+        )
         self.class_config.ensure_null_class()
         self.transformer = RGBClassTransformer(self.class_config)
 

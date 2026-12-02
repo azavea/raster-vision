@@ -1,30 +1,28 @@
-# flake8: noqa
-
-from rastervision.pytorch_learner.utils.utils import *
-from rastervision.pytorch_learner.utils.torch_hub import *
 from rastervision.pytorch_learner.utils.distributed import *
 from rastervision.pytorch_learner.utils.prediction import *
+from rastervision.pytorch_learner.utils.torch_hub import *
+from rastervision.pytorch_learner.utils.utils import *
 
 __all__ = [
-    SplitTensor.__name__,
-    Parallel.__name__,
-    AddTensors.__name__,
-    MinMaxNormalize.__name__,
-    compute_conf_mat.__name__,
-    compute_conf_mat_metrics.__name__,
-    validate_albumentation_transform.__name__,
-    serialize_albumentation_transform.__name__,
-    deserialize_albumentation_transform.__name__,
-    adjust_conv_channels.__name__,
-    plot_channel_groups.__name__,
-    channel_groups_to_imgs.__name__,
-    get_hubconf_dir_from_cfg.__name__,
-    torch_hub_load_github.__name__,
-    torch_hub_load_uri.__name__,
-    torch_hub_load_local.__name__,
-    DDPContextManager.__name__,
+    'SplitTensor',
+    'Parallel',
+    'AddTensors',
+    'MinMaxNormalize',
+    'compute_conf_mat',
+    'compute_conf_mat_metrics',
+    'validate_albumentation_transform',
+    'serialize_albumentation_transform',
+    'deserialize_albumentation_transform',
+    'adjust_conv_channels',
+    'plot_channel_groups',
+    'channel_groups_to_imgs',
+    'get_hubconf_dir_from_cfg',
+    'torch_hub_load_github',
+    'torch_hub_load_uri',
+    'torch_hub_load_local',
+    'DDPContextManager',
     'DDP_BACKEND',
-    predict_scene_cc.__name__,
-    predict_scene_od.__name__,
-    predict_scene_ss.__name__,
+    'predict_scene_cc',
+    'predict_scene_od',
+    'predict_scene_ss',
 ]

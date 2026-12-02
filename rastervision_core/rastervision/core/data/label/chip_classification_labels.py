@@ -1,5 +1,5 @@
-from typing import (TYPE_CHECKING, Any, Iterable)
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 import numpy as np
 
@@ -9,8 +9,10 @@ from rastervision.core.utils.types import Vector
 
 if TYPE_CHECKING:
     from typing import Self
-    from rastervision.core.data import (ClassConfig, CRSTransformer)
-    from shapely.geometry import Polygon
+
+    from shapely.geometry.base import BaseGeometry
+
+    from rastervision.core.data import ClassConfig, CRSTransformer
 
 
 @dataclass
@@ -25,26 +27,28 @@ class ClassificationLabel:
 class ChipClassificationLabels(Labels):
     """Represents a spatial grid of cells associated with classes."""
 
-    def __init__(self,
-                 cell_to_label: dict[Box, tuple[int, Vector | None]]
-                 | None = None):
+    def __init__(
+        self,
+        cell_to_label: Mapping[Box, tuple[int, Vector | None]] | None = None,
+    ):
         if cell_to_label is None:
             cell_to_label = {}
 
         self.cell_to_label = {
-            c: ClassificationLabel(*v)
-            for c, v in cell_to_label.items()
+            c: ClassificationLabel(*v) for c, v in cell_to_label.items()
         }
 
     def __len__(self) -> int:
         return len(self.cell_to_label)
 
     def __eq__(self, other: 'Self') -> bool:
-        return (isinstance(other, ChipClassificationLabels)
-                and self.cell_to_label == other.cell_to_label)
+        return (
+            isinstance(other, ChipClassificationLabels)
+            and self.cell_to_label == other.cell_to_label
+        )
 
     def __add__(self, other: 'Self') -> 'Self':
-        result = ChipClassificationLabels()
+        result = self.make_empty()
         result.extend(self)
         result.extend(other)
         return result
@@ -60,31 +64,34 @@ class ChipClassificationLabels(Labels):
         self.set_cell(window, class_id, scores=scores)
 
     @classmethod
-    def from_predictions(cls, windows: Iterable['Box'],
-                         predictions: Iterable[Any]):
+    def from_predictions(
+        cls, windows: Iterable['Box'], predictions: Iterable[Any]
+    ):
         """Overrid to convert predictions to (class_id, scores) pairs."""
         predictions = ((np.argmax(p), p) for p in predictions)
         return super().from_predictions(windows, predictions)
 
     @classmethod
     def make_empty(cls) -> 'Self':
-        return ChipClassificationLabels()
+        return cls()
 
-    def filter_by_aoi(self, aoi_polygons: Iterable['Polygon']):
+    def filter_by_aoi(self, aoi_polygons: Iterable['BaseGeometry']):
         result = ChipClassificationLabels()
         for cell in self.cell_to_label:
             cell_box = Box(*cell)
             cell_poly = cell_box.to_shapely()
             for aoi in aoi_polygons:
                 if cell_poly.within(aoi):
-                    (class_id, scores) = self.cell_to_label[cell]
-                    result.set_cell(cell_box, class_id, scores)
+                    label = self.cell_to_label[cell]
+                    result.set_cell(cell_box, label.class_id, label.scores)
         return result
 
-    def set_cell(self,
-                 cell: Box,
-                 class_id: int,
-                 scores: 'np.ndarray | Vector | None' = None) -> None:
+    def set_cell(
+        self,
+        cell: Box,
+        class_id: int,
+        scores: 'np.ndarray | Vector | None' = None,
+    ) -> None:
         """Set cell and its class_id.
 
         Args:
@@ -97,7 +104,7 @@ class ChipClassificationLabels(Labels):
         class_id = int(class_id)
         self.cell_to_label[cell] = ClassificationLabel(class_id, scores)
 
-    def get_cell_class_id(self, cell: Box) -> int:
+    def get_cell_class_id(self, cell: Box) -> int | None:
         """Return class_id for a cell."""
         result = self.cell_to_label.get(cell)
         if result is not None:
@@ -123,7 +130,10 @@ class ChipClassificationLabels(Labels):
         Args:
             cell: (Box)
         """
-        return ChipClassificationLabels({cell: self[cell]})
+        cell_label = self[cell]
+        return ChipClassificationLabels(
+            {cell: (cell_label.class_id, cell_label.scores)}
+        )
 
     def get_cells(self) -> list[Box]:
         """Return list of all cells (list of Box)."""
@@ -148,13 +158,16 @@ class ChipClassificationLabels(Labels):
             labels: ChipClassificationLabels
         """
         for cell in labels.get_cells():
-            self.set_cell(cell, *labels[cell])
+            label = labels[cell]
+            self.set_cell(cell, label.class_id, label.scores)
 
-    def save(self,
-             uri: str,
-             class_config: 'ClassConfig',
-             crs_transformer: 'CRSTransformer',
-             bbox: Box | None = None) -> None:
+    def save(
+        self,
+        uri: str,
+        class_config: 'ClassConfig',
+        crs_transformer: 'CRSTransformer',
+        bbox: Box | None = None,
+    ) -> None:
         """Save labels as a GeoJSON file.
 
         Args:
@@ -171,5 +184,6 @@ class ChipClassificationLabels(Labels):
             uri=uri,
             class_config=class_config,
             crs_transformer=crs_transformer,
-            bbox=bbox)
+            bbox=bbox,
+        )
         label_store.save(self)

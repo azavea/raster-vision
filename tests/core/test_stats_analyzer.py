@@ -3,17 +3,18 @@ from os.path import join
 
 import numpy as np
 
-from rastervision.pipeline.file_system.utils import file_exists, get_tmp_dir
-from rastervision.core.raster_stats import RasterStats
-from rastervision.core.data import Scene
 from rastervision.core.analyzer import StatsAnalyzerConfig
+from rastervision.core.data import Scene
+from rastervision.core.raster_stats import RasterStats
+from rastervision.pipeline.file_system.utils import file_exists, get_tmp_dir
 from tests.core.data.mock_raster_source import MockRasterSource
 
 chip_sz = 300
 
 
-def make_scene(i: int, is_random: bool = False
-               ) -> tuple[Scene, MockRasterSource, np.ndarray]:
+def make_scene(
+    i: int, is_random: bool = False
+) -> tuple[Scene, MockRasterSource, np.ndarray]:
     rs = MockRasterSource([0, 1, 2], 3)
     img = np.zeros((600, 600, 3))
     img[:, :, 0] = 1 + i
@@ -36,10 +37,11 @@ class TestStatsAnalyzer(unittest.TestCase):
     def _test(self, is_random=False):
         sample_prob = 0.5
 
-        scenes, raster_sources, imgs = zip(
-            *[make_scene(i, is_random=is_random) for i in range(3)])
+        scenes, raster_sources, img_list = zip(
+            *[make_scene(i, is_random=is_random) for i in range(3)]
+        )
 
-        imgs: np.ndarray = np.stack(imgs)
+        imgs = np.stack(img_list)
         pixels = imgs.reshape(-1, 3)
         exp_means = np.nanmean(pixels, axis=0)
         exp_stds = np.nanstd(pixels, axis=0)
@@ -48,16 +50,18 @@ class TestStatsAnalyzer(unittest.TestCase):
             analyzer_cfg = StatsAnalyzerConfig(
                 output_uri=self.tmp_dir.name,
                 chip_sz=chip_sz,
-                sample_prob=sample_prob)
+                sample_prob=sample_prob,
+            )
         else:
             analyzer_cfg = StatsAnalyzerConfig(
-                output_uri=self.tmp_dir.name,
-                chip_sz=chip_sz,
-                sample_prob=None)
+                output_uri=self.tmp_dir.name, chip_sz=chip_sz, sample_prob=None
+            )
         analyzer = analyzer_cfg.build()
         analyzer.process(scenes, self.tmp_dir.name)
 
         stats = RasterStats.load(join(self.tmp_dir.name, 'stats.json'))
+        assert stats.means is not None
+        assert stats.stds is not None
         np.testing.assert_array_almost_equal(stats.means, exp_means, decimal=3)
         np.testing.assert_array_almost_equal(stats.stds, exp_stds, decimal=3)
         if is_random:
@@ -76,7 +80,7 @@ class TestStatsAnalyzer(unittest.TestCase):
         scenes, _, _ = zip(*[make_scene(i) for i in range(3)])
 
         analyzer_cfg = StatsAnalyzerConfig(output_uri=self.tmp_dir.name)
-        analyzer = analyzer_cfg.build(scene_group=('abc', set(range(3))))
+        analyzer = analyzer_cfg.build(scene_group=('abc', scenes))
         analyzer.process(scenes, self.tmp_dir.name)
 
         expected_stats_path = join(self.tmp_dir.name, 'abc', 'stats.json')

@@ -1,11 +1,16 @@
-from collections.abc import Callable
 import unittest
+from collections.abc import Callable
+from typing import Any
 
+from pydantic import ValidationError
 from torch import nn
 
-from rastervision.pytorch_learner import (SolverConfig, solver_config_upgrader,
-                                          ExternalModuleConfig)
-from rastervision.pipeline.config import ValidationError, build_config
+from rastervision.pipeline.config import build_config
+from rastervision.pytorch_learner import (
+    ExternalModuleConfig,
+    SolverConfig,
+    solver_config_upgrader,
+)
 
 
 class TestSolverConfig(unittest.TestCase):
@@ -26,7 +31,7 @@ class TestSolverConfig(unittest.TestCase):
         self.assertIn('ignore_class_index', new_cfg_dict)
         self.assertIsNone(new_cfg_dict['ignore_class_index'])
 
-        new_cfg = build_config(new_cfg_dict)
+        new_cfg: SolverConfig = build_config(new_cfg_dict)
         loss = new_cfg.build_loss(num_classes=2)
         self.assertTrue(loss.ignore_index < 0)
 
@@ -55,21 +60,27 @@ class TestSolverConfig(unittest.TestCase):
         self.assertEqual(loss.ignore_index, 1)
 
     def test_disallow_loss_opts_if_external(self):
-        args = dict(
+        args: dict[str, Any] = dict(
             external_loss_def=ExternalModuleConfig(
-                uri='abc/def', entrypoint='foo'),
-            class_loss_weights=[1, 2])
+                uri='abc/def', entrypoint='foo'
+            ),
+            class_loss_weights=[1, 2],
+        )
         self.assertRaises(ValidationError, lambda: SolverConfig(**args))
 
-        args = dict(
+        args: dict[str, Any] = dict(
             external_loss_def=ExternalModuleConfig(
-                uri='abc/def', entrypoint='foo'),
-            ignore_class_index=1)
+                uri='abc/def', entrypoint='foo'
+            ),
+            ignore_class_index=1,
+        )
         self.assertRaises(ValidationError, lambda: SolverConfig(**args))
 
-        args = dict(
+        args: dict[str, Any] = dict(
             external_loss_def=ExternalModuleConfig(
-                uri='abc/def', entrypoint='foo'))
+                uri='abc/def', entrypoint='foo'
+            )
+        )
         self.assertNoError(lambda: SolverConfig(**args))
 
     def test_build_loss(self):

@@ -1,19 +1,22 @@
-from typing import TYPE_CHECKING, Literal
-from collections.abc import Callable
+import builtins
 import inspect
 import logging
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
-from pydantic import (  # noqa
-    ConfigDict, BaseModel, create_model, Field, model_validator,
-    ValidationError, field_validator)
+from pydantic import BaseModel, ConfigDict, create_model
 
-from rastervision.pipeline import (registry_ as registry, rv_config_ as
-                                   rv_config)
-from rastervision.pipeline.file_system import (file_to_json, json_to_file,
-                                               str_to_file)
+from rastervision.pipeline import registry_ as registry
+from rastervision.pipeline import rv_config_ as rv_config
+from rastervision.pipeline.file_system import (
+    file_to_json,
+    json_to_file,
+    str_to_file,
+)
 
 if TYPE_CHECKING:
     from typing import Self
+
     from rastervision.pipeline.pipeline_config import PipelineConfig
 
 log = logging.getLogger(__name__)
@@ -36,6 +39,7 @@ class Config(BaseModel):
     Validation, serialization, deserialization, and IDE support is
     provided automatically based on this schema.
     """
+
     model_config = ConfigDict(extra='forbid', validate_assignment=True)
 
     def update(self, *args, **kwargs):
@@ -113,7 +117,7 @@ class Config(BaseModel):
             cfg_dict['plugin_versions'] = registry.plugin_versions
         return cfg_dict
 
-    def json(self, **kwargs) -> dict:
+    def json(self, **kwargs) -> str:
         return self.model_dump_json(serialize_as_any=True, **kwargs)
 
     def to_file(self, uri: str, with_rv_metadata: bool = True) -> None:
@@ -130,6 +134,7 @@ class Config(BaseModel):
         cfg_json = self.json()
         if with_rv_metadata:
             import json
+
             cfg_dict = json.loads(cfg_json)
             cfg_dict['plugin_versions'] = registry.plugin_versions
             json_to_file(cfg_dict, uri)
@@ -137,7 +142,7 @@ class Config(BaseModel):
             str_to_file(cfg_json, uri)
 
     @classmethod
-    def deserialize(cls, inp: 'str | dict | Config') -> 'Self':
+    def deserialize(cls, inp: 'str | builtins.dict | Config') -> 'Self':
         """Deserialize Config from a JSON file or dict, upgrading if possible.
 
         If ``inp`` is already a :class:`.Config`, it is returned as is.
@@ -146,7 +151,7 @@ class Config(BaseModel):
             inp: a URI to a JSON file or a dict.
         """
         if isinstance(inp, Config):
-            return inp
+            return cast('Self', inp)
         if isinstance(inp, dict):
             return cls.from_dict(inp)
         if isinstance(inp, str):
@@ -165,14 +170,14 @@ class Config(BaseModel):
         return cfg
 
     @classmethod
-    def from_dict(cls, cfg_dict: dict) -> 'Self':
+    def from_dict(cls, cfg_dict: builtins.dict) -> 'Self':
         """Deserialize Config from a dict.
 
         Args:
             cfg_dict: Dict to deserialize.
         """
         if 'plugin_versions' in cfg_dict:
-            cfg_dict: dict = upgrade_config(cfg_dict)
+            cfg_dict = upgrade_config(cfg_dict)
             cfg_dict.pop('plugin_versions', None)
         cfg = build_config(cfg_dict)
         return cfg
@@ -187,6 +192,9 @@ class Config(BaseModel):
         return args.items()
 
 
+ConfigT = TypeVar('ConfigT', bound=Config)
+
+
 def save_pipeline_config(cfg: 'PipelineConfig', output_uri: str) -> None:
     """Save a PipelineConfig to JSON file.
 
@@ -199,7 +207,8 @@ def save_pipeline_config(cfg: 'PipelineConfig', output_uri: str) -> None:
 
 
 def build_config(
-        x: dict | list[dict | Config] | Config) -> Config | list[Config]:
+    x: dict | list[dict | Config] | Config,
+) -> Any:
     """Build a Config from various types of input.
 
     This is useful for deserializing from JSON. It implements polymorphic
@@ -210,7 +219,8 @@ def build_config(
         x: some representation of Config(s)
 
     Returns:
-        The corresponding Config(s).
+        The corresponding Config(s). Dicts without a `type_hint` (e.g. plain
+        JSON fields) are returned as dicts.
     """
     if isinstance(x, dict):
         new_x = {k: build_config(v) for k, v in x.items()}
@@ -225,8 +235,9 @@ def build_config(
         return x
 
 
-def _upgrade_config(x: dict | list[dict],
-                    plugin_versions: dict[str, int]) -> dict | list[dict]:
+def _upgrade_config(
+    x: dict | list[dict], plugin_versions: dict[str, int]
+) -> Any:
     """Upgrade serialized Config(s) to the latest version.
 
     Used to implement backward compatibility of Configs using upgraders stored
@@ -285,23 +296,25 @@ def upgrade_plugin_versions(plugin_versions: dict[str, int]) -> dict[str, int]:
         else:
             missing_plugins.append(alias)
     if len(missing_plugins) > 0:
-        log.warning('There are plugins listed in the pipeline config that are '
-                    f'not currently installed: {missing_plugins}')
+        log.warning(
+            'There are plugins listed in the pipeline config that are '
+            f'not currently installed: {missing_plugins}'
+        )
     return new_plugin_versions
 
 
-def upgrade_config(config_dict: dict | list[dict]) -> dict | list[dict]:
-    """Upgrade serialized Config(s) to the latest version.
+def upgrade_config(config_dict: dict) -> dict:
+    """Upgrade a serialized PipelineConfig to the latest version.
 
     Used to implement backward compatibility of Configs using upgraders stored
     in the registry.
 
     Args:
-        config_dict: serialized PipelineConfig(s) which are potentially of a
+        config_dict: serialized PipelineConfig which is potentially of a
             non-current version
 
     Returns:
-        The corresponding serialized PipelineConfig(s) that have been upgraded
+        The corresponding serialized PipelineConfig that has been upgraded
         to the current version.
     """
     plugin_versions = config_dict.get('plugin_versions')
@@ -318,13 +331,15 @@ def get_plugin(config_cls: type) -> str:
     This only works correctly if the plugin is in a module under rastervision.
     """
     cls_module = inspect.getmodule(config_cls)
+    assert cls_module is not None
     return 'rastervision.' + cls_module.__name__.split('.')[1]
 
 
-def register_config(type_hint: str,
-                    plugin: str | None = None,
-                    upgrader: Callable[[dict, int], dict] | None = None
-                    ) -> Callable[[], Config]:
+def register_config(
+    type_hint: str,
+    plugin: str | None = None,
+    upgrader: Callable[[dict, int], dict] | None = None,
+) -> Callable[[type[ConfigT]], type[ConfigT]]:
     """Class decorator used to register Config classes with registry.
 
     All Configs must be registered! Registering a Config does the following:
@@ -351,7 +366,7 @@ def register_config(type_hint: str,
         ``Config`` with an additional ``type_hint`` field.
     """
 
-    def _register_config(cls: type):
+    def _register_config(cls: type[ConfigT]) -> type[ConfigT]:
         new_cls = create_model(
             cls.__name__,
             __base__=cls,

@@ -1,12 +1,21 @@
-from typing import Literal, TypeVar
 import math
+from typing import Literal, TypeVar, overload
 
-from pydantic.types import NonNegativeInt as NonNegInt, PositiveInt as PosInt
+from pydantic.types import NonNegativeInt as NonNegInt
+from pydantic.types import PositiveInt as PosInt
 
 T = TypeVar('T')
 
 
-def ensure_tuple(x: T, n: int = 2) -> tuple[T, ...]:
+@overload
+def ensure_tuple(x: T | tuple[T, T], n: Literal[2] = 2) -> tuple[T, T]: ...
+
+
+@overload
+def ensure_tuple(x: T | tuple[T, ...], n: int) -> tuple[T, ...]: ...
+
+
+def ensure_tuple(x: T | tuple[T, ...], n: int = 2) -> tuple[T, ...]:
     """Convert to n-tuple if not already an n-tuple."""
     if isinstance(x, tuple):
         if len(x) != n:
@@ -16,11 +25,12 @@ def ensure_tuple(x: T, n: int = 2) -> tuple[T, ...]:
 
 
 def calculate_required_padding(
-        extent_sz: PosInt | tuple[PosInt, PosInt],
-        chip_sz: PosInt | tuple[PosInt, PosInt],
-        stride: PosInt | tuple[PosInt, PosInt],
-        pad_direction: Literal['start', 'end', 'both'],
-        crop_sz: NonNegInt | None = None) -> tuple[NonNegInt, NonNegInt]:
+    extent_sz: PosInt | tuple[PosInt, PosInt],
+    chip_sz: PosInt | tuple[PosInt, PosInt],
+    stride: PosInt | tuple[PosInt, PosInt],
+    pad_direction: Literal['start', 'end', 'both'],
+    crop_sz: NonNegInt | None = None,
+) -> tuple[NonNegInt, NonNegInt]:
     """Calculate min padding to ensure sliding windows cover all pixels.
 
     Args:
@@ -37,9 +47,9 @@ def calculate_required_padding(
     Returns:
         Padding as (h_pad, w_pad) tuple.
     """
-    extent_sz: tuple[PosInt, PosInt] = ensure_tuple(extent_sz)
-    chip_sz: tuple[PosInt, PosInt] = ensure_tuple(chip_sz)
-    stride: tuple[PosInt, PosInt] = ensure_tuple(stride)
+    extent_sz = ensure_tuple(extent_sz)
+    chip_sz = ensure_tuple(chip_sz)
+    stride = ensure_tuple(stride)
 
     img_h, img_w = extent_sz
     chip_h, chip_w = chip_sz
@@ -47,18 +57,21 @@ def calculate_required_padding(
 
     if chip_h < stride_h or chip_w < stride_w:
         raise ValueError(
-            f'chip_sz ({chip_sz}) cannot be less than stride ({stride}).')
+            f'chip_sz ({chip_sz}) cannot be less than stride ({stride}).'
+        )
 
     if crop_sz is not None and crop_sz > 0:
         if pad_direction != 'both':
             raise ValueError(
-                'crop_sz is only supported with pad_direction="both"')
+                'crop_sz is only supported with pad_direction="both"'
+            )
         cropped_chip_h = chip_h - 2 * crop_sz
         cropped_chip_w = chip_w - 2 * crop_sz
         if cropped_chip_h < stride_h or cropped_chip_w < stride_w:
             raise ValueError(
                 f'Cropped chip size ({(cropped_chip_h, cropped_chip_w)}) '
-                f'cannot be less than stride ({stride}).')
+                f'cannot be less than stride ({stride}).'
+            )
         h_padding, w_padding = calculate_required_padding(
             extent_sz,
             (cropped_chip_h, cropped_chip_w),

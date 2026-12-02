@@ -1,6 +1,8 @@
+from rastervision.core.data.raster_transformer import (
+    MinMaxTransformer,
+    RasterTransformerConfig,
+)
 from rastervision.pipeline.config import register_config
-from rastervision.core.data.raster_transformer import (RasterTransformerConfig,
-                                                       MinMaxTransformer)
 
 
 @register_config('min_max_transformer')

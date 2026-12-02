@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "rastervision_pytorch_backend"
 version = "0.31.2-dev"
 description = "A rastervision plugin that adds PyTorch backends for rastervision.core pipelines."
-readme = "README.md"
 authors = [{ name = "Azavea", email = "info@azavea.com" }]
 license = { text = "Apache License 2.0" }
+requires-python = ">=3.11"
 classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
@@ -26,15 +26,18 @@ keywords = [
     "geospatial-processing",
     "raster",
 ]
-dynamic = ["dependencies"]
+dependencies = [
+    "rastervision_core==0.31.2-dev",
+    "rastervision_pipeline==0.31.2-dev",
+    "rastervision_pytorch_learner==0.31.2-dev",
+]
 
 [project.urls]
 "Homepage" = "https://github.com/azavea/raster-vision"
 "GitHub" = "https://github.com/azavea/raster-vision"
 
-[tool.setuptools]
-include-package-data = true
-packages = { find = { exclude = ["integration_tests*", "tests*"] } }
+[tool.hatch.build.targets.wheel]
+packages = ["rastervision"]
 
-[tool.setuptools.dynamic]
-dependencies = { file = ["requirements.in"] }
+[tool.hatch.build.targets.sdist]
+only-include = ["rastervision"]

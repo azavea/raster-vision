@@ -5,11 +5,15 @@ import numpy as np
 
 from rastervision.core import Box
 from rastervision.core.data import (
-    IdentityCRSTransformer, RasterizedSourceConfig, RasterizerConfig,
-    GeoJSONVectorSourceConfig, ClassConfig, ClassInferenceTransformerConfig,
-    BufferTransformerConfig)
-from rastervision.pipeline.file_system import json_to_file, get_tmp_dir
-
+    BufferTransformerConfig,
+    ClassConfig,
+    ClassInferenceTransformerConfig,
+    GeoJSONVectorSourceConfig,
+    IdentityCRSTransformer,
+    RasterizedSourceConfig,
+    RasterizerConfig,
+)
+from rastervision.pipeline.file_system import get_tmp_dir, json_to_file
 from tests import data_file_path
 
 
@@ -18,10 +22,12 @@ class TestRasterizedSourceConfig(unittest.TestCase):
         uri = data_file_path('bboxes.geojson')
         cfg = RasterizedSourceConfig(
             vector_source=GeoJSONVectorSourceConfig(uris=uri),
-            rasterizer_config=RasterizerConfig(background_class_id=0))
+            rasterizer_config=RasterizerConfig(background_class_id=0),
+        )
         tfs = cfg.vector_source.transformers
         has_inf_tf = any(
-            isinstance(tf, ClassInferenceTransformerConfig) for tf in tfs)
+            isinstance(tf, ClassInferenceTransformerConfig) for tf in tfs
+        )
         has_buf_tf = any(isinstance(tf, BufferTransformerConfig) for tf in tfs)
         self.assertTrue(has_inf_tf)
         self.assertTrue(has_buf_tf)
@@ -49,37 +55,46 @@ class TestRasterizedSource(unittest.TestCase):
             vector_source=GeoJSONVectorSourceConfig(uris=self.uri),
             rasterizer_config=RasterizerConfig(
                 background_class_id=self.background_class_id,
-                all_touched=all_touched))
+                all_touched=all_touched,
+            ),
+        )
         config.update()
-        source = config.build(self.class_config, self.crs_transformer,
-                              self.extent)
+        source = config.build(
+            self.class_config, self.crs_transformer, self.extent
+        )
         return source
 
     def test_get_chip(self):
         geojson = {
-            'type':
-            'FeatureCollection',
-            'features': [{
-                'type': 'Feature',
-                'geometry': {
-                    'type':
-                    'Polygon',
-                    'coordinates': [[[0., 0.], [0., 5.], [5., 5.], [5., 0.],
-                                     [0., 0.]]]
+            'type': 'FeatureCollection',
+            'features': [
+                {
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'Polygon',
+                        'coordinates': [
+                            [
+                                [0.0, 0.0],
+                                [0.0, 5.0],
+                                [5.0, 5.0],
+                                [5.0, 0.0],
+                                [0.0, 0.0],
+                            ]
+                        ],
+                    },
+                    'properties': {
+                        'class_id': self.class_id,
+                    },
                 },
-                'properties': {
-                    'class_id': self.class_id,
-                }
-            }, {
-                'type': 'Feature',
-                'geometry': {
-                    'type': 'LineString',
-                    'coordinates': [[7., 0.], [7., 9.]]
+                {
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'LineString',
+                        'coordinates': [[7.0, 0.0], [7.0, 9.0]],
+                    },
+                    'properties': {'class_id': self.class_id},
                 },
-                'properties': {
-                    'class_id': self.class_id
-                }
-            }]
+            ],
         }
 
         source = self.build_source(geojson)
@@ -107,20 +122,27 @@ class TestRasterizedSource(unittest.TestCase):
 
     def test_get_chip_all_touched(self):
         geojson = {
-            'type':
-            'FeatureCollection',
-            'features': [{
-                'type': 'Feature',
-                'geometry': {
-                    'type':
-                    'Polygon',
-                    'coordinates': [[[0., 0.], [0., 0.4], [0.4, 0.4],
-                                     [0.4, 0.], [0., 0.]]]
-                },
-                'properties': {
-                    'class_id': self.class_id,
+            'type': 'FeatureCollection',
+            'features': [
+                {
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'Polygon',
+                        'coordinates': [
+                            [
+                                [0.0, 0.0],
+                                [0.0, 0.4],
+                                [0.4, 0.4],
+                                [0.4, 0.0],
+                                [0.0, 0.0],
+                            ]
+                        ],
+                    },
+                    'properties': {
+                        'class_id': self.class_id,
+                    },
                 }
-            }]
+            ],
         }
 
         false_source = self.build_source(geojson, all_touched=False)

@@ -1,11 +1,13 @@
 """Defines the abstract Labels class."""
 
-from typing import TYPE_CHECKING, Any, Iterable
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Any, Iterable
 
 if TYPE_CHECKING:
     from typing import Self
-    from shapely.geometry import Polygon
+
+    from shapely.geometry.base import BaseGeometry
+
     from rastervision.core.box import Box
 
 
@@ -24,7 +26,7 @@ class Labels(ABC):
         """
 
     @abstractmethod
-    def filter_by_aoi(self, aoi_polygons: list['Polygon']) -> 'Self':
+    def filter_by_aoi(self, aoi_polygons: list['BaseGeometry']) -> 'Self':
         """Return a copy of these labels filtered by given AOI polygons.
 
         Args:
@@ -51,8 +53,9 @@ class Labels(ABC):
         """
 
     @classmethod
-    def from_predictions(cls, windows: Iterable['Box'],
-                         predictions: Iterable[Any]) -> 'Self':
+    def from_predictions(
+        cls, windows: Iterable['Box'], predictions: Iterable[Any]
+    ) -> 'Self':
         """Instantiate from windows and their corresponding predictions.
 
         This makes no assumptions about the type or format of the predictions.

@@ -1,0 +1,11 @@
+# Bulk reformatting commits, ignored by git blame. Use with
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Reformat code with ruff format
+68efc5369f8a6b6054a685c8b68f0510b3f3c305
+
+# Reformat rastervision.core.data with ruff
+dc6ae7633df66efb5fdacf68216d3ff49669631a
+
+# Sort imports with ruff
+430eee5466f67a950faf130517a65c73fd8e18a1

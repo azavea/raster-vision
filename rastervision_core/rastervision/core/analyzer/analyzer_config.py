@@ -1,18 +1,20 @@
 from typing import TYPE_CHECKING, Iterable
 
-from rastervision.pipeline.config import register_config, Config
+from rastervision.pipeline.config import Config, register_config
 
 if TYPE_CHECKING:
     from rastervision.core.analyzer.analyzer import Analyzer  # noqa
+    from rastervision.core.data import Scene
 
 
 @register_config('analyzer')
 class AnalyzerConfig(Config):
     """Configure an :class:`.Analyzer`."""
 
-    def build(self, scene_group: tuple[str, Iterable[str]] | None = None
-              ) -> 'Analyzer':
-        pass
+    def build(
+        self, scene_group: tuple[str, Iterable['Scene']] | None = None
+    ) -> 'Analyzer':
+        raise NotImplementedError()
 
     def get_bundle_filenames(self) -> list[str]:
         """Returns the names of files that should be included in a model bundle.

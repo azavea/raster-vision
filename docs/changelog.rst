@@ -2,6 +2,55 @@ CHANGELOG
 =========
 
 
+Raster Vision 0.31.2 (unreleased)
+---------------------------------
+
+* Maintenance:
+
+  * Migrate dependency management to `uv <https://docs.astral.sh/uv/>`__: the repo is now a uv workspace, each package declares its dependencies statically in its ``pyproject.toml``, and all dependency versions are locked in ``uv.lock`` (replacing ``requirements.txt`` and the per-package ``requirements.in`` files). Packages are now built with ``hatchling``.
+  * Remove the dependency on a system/conda installation of GDAL. GDAL is now only used via the ``rasterio`` wheels, which bundle it. In particular, multi-file ``RasterioSource``\ s no longer require the ``gdalbuildvrt`` command-line tool and :func:`~rastervision.core.utils.cog.create_cog` no longer requires ``gdal_translate`` and ``gdaladdo``.
+  * Remove the ``rastervision_gdal_vsi`` plugin (which required the GDAL Python bindings).
+  * The Docker image no longer uses conda; Python and all dependencies are installed with uv.
+  * Fix the declared dependencies of ``rastervision_pytorch_backend`` (it now depends on ``rastervision_core`` and ``rastervision_pytorch_learner``) and ``rastervision_aws_sagemaker`` (it now depends on ``boto3``).
+  * Drop support for Python 3.10, which has reached end-of-life. All packages now declare ``requires-python >= 3.11``.
+  * Remove the ``pyproj<=3.7.0`` constraint and the workaround in :class:`.RasterioCRSTransformer` for inconsistent results when PROJ fails to download a transformation grid (`pyproj#705 <https://github.com/pyproj4/pyproj/issues/705>`__), which was fixed in PROJ 9.5.1 (bundled with ``pyproj>=3.7.1``). Transformations still raise an error, rather than silently returning ``inf``, if they fail. As a side effect, :class:`.RasterioCRSTransformer` is now picklable.
+  * Replace ``yapf`` and ``flake8`` with `ruff <https://docs.astral.sh/ruff/>`__ for formatting, import sorting, and linting (pycodestyle, pyflakes, and isort rules only) and add type checking with `pyright <https://microsoft.github.io/pyright/>`__ (``basic`` mode). The code has been reformatted with ``ruff format`` and the type annotations have been corrected throughout so that the code passes pyright's checks. Configuration for both is in the root ``pyproject.toml``; ``scripts/style_tests`` runs all checks.
+  * :class:`.Box` is now generic in its coordinate type: ``Box[int]`` (the default, i.e. plain ``Box``) for pixel coordinates and ``Box[float]`` for map coordinates. This only affects type annotations.
+  * Import pydantic objects (``Field``, ``field_validator``, ``model_validator``, ``ValidationError``, etc.) directly from ``pydantic``. They are no longer re-exported by ``rastervision.pipeline.config``, so plugins that imported them from there need to import them from ``pydantic`` instead.
+  * The test suite now passes outside the Docker image: tests no longer write to ``/opt/data``, never use the developer's AWS credentials or config, and can also be run with ``pytest``. The ``tiny_spacenet`` example's ``get_config()`` now accepts an optional ``root_uri`` argument.
+
+* Fixes:
+
+  * Fix misalignment of chips from the sub raster sources of a :class:`.MultiRasterSource` (and :class:`.TemporalMultiRasterSource`) when they have different CRSs, resolutions, or pixel alignments. Previously, the window was mapped between pixel grids using only its corners and snapped to whole pixels, which misaligned chips by up to about one pixel of the coarser raster (more across CRSs). Now, :class:`.RasterioSource`\ s are reprojected onto the primary raster source's pixel grid using the new :meth:`.RasterioSource.get_chip_reprojected` method. Sources whose pixel grids already match the primary source's are read directly, as before.
+  * Fix :class:`.MultiRasterSource` returning zeros for sub raster sources whose resolution is much coarser than that of the primary raster source (with ``rasterio>=1.4``).
+  * Fix :class:`.RasterioSource` zeroing the wrong number of rows/columns when reading a resized chip (i.e. with ``out_shape``) whose window extends beyond the raster source's ``bbox``.
+  * Remove the ``triangle`` dependency: :class:`~rastervision.core.data.utils.aoi_sampler.AoiSampler` now uses ``shapely.constrained_delaunay_triangles`` to triangulate AOIs, and ``rastervision_core`` now requires ``shapely>=2.1``. This makes ``efficient_aoi_sampling`` work without ``triangle`` being installed (previously, it was silently disabled), and also fixes incorrect sampling for AOIs with holes whose centroid lies outside the hole.
+  * Fix the docstring of :class:`.SemanticSegmentationLabelSource`: remove the nonexistent ``null_class_id`` argument and document ``class_config``.
+  * Fix bugs found by type checking:
+
+    * :meth:`.ImageDataConfig.build_dataset` raised a ``TypeError`` when ``group_uris`` was set.
+    * ``setup_stac_io()`` used an API removed in pystac 1.0, so reading STAC catalogs from S3 did not work. It now installs a :class:`pystac.StacIO` subclass that can read from and write to S3.
+    * ``parse_stac()`` raised a ``TypeError`` for assets without a media type.
+    * ``RegressionDataReader.__len__()`` raised an ``AttributeError``.
+    * Validation in :class:`.RegressionLearner` failed (predictions were unpacked incorrectly and plots were saved to the remote output directory instead of the local one).
+    * :meth:`.BoxList.copy` raised an ``AttributeError``.
+    * :meth:`.Learner.train_epoch` ignored its ``dataloader`` argument.
+    * :class:`.ONNXRuntimeAdapter` did not raise an error for models with more than one input.
+    * :class:`.WindowSamplingConfig` raised a ``TypeError`` instead of a validation error for ``method='random'`` with a tuple ``size`` and no size limits.
+    * The ``collect`` step of the examples' test script passed an argument that ``download_or_copy()`` no longer accepts.
+    * The semantic segmentation examples passed albumentations 1.x arguments to ``CoarseDropout``, which albumentations 2.x silently ignores.
+    * The ``SlidingWindowGeoDataset`` and ``RandomWindowGeoDataset`` constructors raised a ``KeyError`` if ``transform_type`` was not specified. It now defaults to ``TransformType.noop``.
+    * :class:`.StatsAnalyzerConfig` validation raised a ``TypeError`` when ``sample_prob=None``.
+    * :class:`.NanTransformerConfig` accepted ``to_value=None``, which left NaNs in float chips and crashed for integer chips. ``to_value`` must now be a number.
+    * Scenes created by the ``make_*_scene()`` factory functions had :class:`uuid.UUID` IDs instead of strings.
+    * ``Learner.from_model_bundle()`` and ``Learner.build_dataloader()`` crashed when the ``LearnerConfig`` had no ``solver``.
+    * :class:`.ObjectDetectionLearner` crashed when setting up an ONNX model without a model config.
+    * ``DataConfig.get_custom_albumentations_transforms()`` crashed when ``plot_options`` was ``None``.
+    * :func:`~rastervision.pipeline.cli.get_configs` raised a ``TypeError`` when called without ``args``.
+    * ``get_local_path()`` now raises a ``ValueError`` (instead of a ``TypeError``) if ``download_dir`` is not specified for a remote URI.
+  * Fix crashes (``Tcl_AsyncDelete: async handler deleted by the wrong thread``) when training on a machine with a display. Plots that are only saved to file now use figures that are not managed by ``pyplot`` and therefore do not use matplotlib's GUI backend. This also fixes a memory leak in :class:`.RegressionLearner`, which never closed its plots.
+
+
 Raster Vision 0.31.1
 --------------------
 

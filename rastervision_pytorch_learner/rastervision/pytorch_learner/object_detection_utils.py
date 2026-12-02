@@ -1,81 +1,94 @@
-from typing import TYPE_CHECKING, Any, Iterable, Sequence
-from collections.abc import Callable
 from collections import defaultdict
-from os.path import join
-from operator import iand
+from collections.abc import Callable
 from functools import reduce
+from operator import iand
+from os.path import join
 from pprint import pformat
+from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
+import numpy as np
 import torch
 import torch.nn as nn
-from torchvision.ops import (box_area, box_convert, batched_nms,
-                             clip_boxes_to_image)
-from torchvision.utils import draw_bounding_boxes
-import pycocotools
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
-import numpy as np
+from torchvision.ops import (
+    batched_nms,
+    box_area,
+    box_convert,
+    clip_boxes_to_image,
+)
+from torchvision.utils import draw_bounding_boxes
 
-from rastervision.pipeline.file_system import json_to_file, get_tmp_dir
+from rastervision.pipeline.file_system import get_tmp_dir, json_to_file
 from rastervision.pytorch_learner.utils.utils import ONNXRuntimeAdapter
 
 if TYPE_CHECKING:
     from typing import Self
 
 
-def get_coco_gt(targets: Iterable['Self'],
-                num_class_ids: int) -> dict[str, list[dict]]:
+def get_coco_gt(
+    targets: Iterable['BoxList'], num_class_ids: int
+) -> dict[str, list[dict]]:
     images = []
     annotations = []
     ann_id = 1
     for img_id, target in enumerate(targets, 1):
         # Use fake height, width, and filename because they don't matter.
-        images.append({
-            'id': img_id,
-            'height': 1000,
-            'width': 1000,
-            'file_name': '{}.png'.format(img_id)
-        })
+        images.append(
+            {
+                'id': img_id,
+                'height': 1000,
+                'width': 1000,
+                'file_name': '{}.png'.format(img_id),
+            }
+        )
         boxes = target.convert_boxes('xywh').float().tolist()
         class_ids = target.get_field('class_ids').tolist()
         areas = box_area(target.boxes).tolist()
         for box, class_id, area in zip(boxes, class_ids, areas):
-            annotations.append({
-                'id': ann_id,
-                'image_id': img_id,
-                'bbox': box,
-                'category_id': class_id + 1,
-                'area': area,
-                'iscrowd': 0
-            })
+            annotations.append(
+                {
+                    'id': ann_id,
+                    'image_id': img_id,
+                    'bbox': box,
+                    'category_id': class_id + 1,
+                    'area': area,
+                    'iscrowd': 0,
+                }
+            )
             ann_id += 1
 
-    categories = [{
-        'id': class_id + 1,
-        'name': str(class_id + 1),
-        'supercategory': 'super'
-    } for class_id in range(num_class_ids)]
+    categories = [
+        {
+            'id': class_id + 1,
+            'name': str(class_id + 1),
+            'supercategory': 'super',
+        }
+        for class_id in range(num_class_ids)
+    ]
     coco = {
         'images': images,
         'annotations': annotations,
-        'categories': categories
+        'categories': categories,
     }
     return coco
 
 
-def get_coco_preds(outputs: Iterable['Self']) -> list[dict]:
+def get_coco_preds(outputs: Iterable['BoxList']) -> list[dict]:
     preds = []
     for img_id, output in enumerate(outputs, 1):
         boxes = output.convert_boxes('xywh').float().tolist()
         class_ids = output.get_field('class_ids').tolist()
         scores = output.get_field('scores').tolist()
         for box, class_id, score in zip(boxes, class_ids, scores):
-            preds.append({
-                'image_id': img_id,
-                'category_id': class_id + 1,
-                'bbox': box,
-                'score': score
-            })
+            preds.append(
+                {
+                    'image_id': img_id,
+                    'category_id': class_id + 1,
+                    'bbox': box,
+                    'score': score,
+                }
+            )
     return preds
 
 
@@ -105,8 +118,8 @@ def compute_coco_eval(outputs, targets, num_class_ids):
         json_to_file(gt, gt_path)
         coco_gt = COCO(gt_path)
 
-        pycocotools.coco.unicode = None
-        coco_preds = coco_gt.loadRes(preds)
+        # pycocotools accepts a list of result dicts, but its stub declares str.
+        coco_preds = coco_gt.loadRes(preds)  # pyright: ignore[reportArgumentType]
 
         coco_eval = COCOeval(cocoGt=coco_gt, cocoDt=coco_preds, iouType='bbox')
 
@@ -117,9 +130,10 @@ def compute_coco_eval(outputs, targets, num_class_ids):
         return coco_eval
 
 
-class BoxList():
-    def __init__(self, boxes: torch.Tensor, format: str = 'xyxy',
-                 **extras) -> None:
+class BoxList:
+    def __init__(
+        self, boxes: torch.Tensor, format: str = 'xyxy', **extras
+    ) -> None:
         """Representation of a list of bounding boxes and associated data.
 
         Internally, boxes are always stored in the xyxy format.
@@ -148,9 +162,10 @@ class BoxList():
             return self.extras.get(name)
 
     def _map_extras(
-            self,
-            func: Callable[[str, Any], Any],
-            cond: Callable[[str, Any], bool] = lambda k, v: True) -> dict:
+        self,
+        func: Callable[[str, Any], Any],
+        cond: Callable[[str, Any], bool] = lambda k, v: True,
+    ) -> dict:
         new_extras = {}
         for k, v in self.extras.items():
             if cond(k, v):
@@ -160,13 +175,15 @@ class BoxList():
 
         return new_extras
 
-    def copy(self) -> 'Self':
+    def copy(self) -> 'BoxList':
         return BoxList(
-            self.boxes.copy(),
-            **self._map_extras(lambda k, v: v.copy()),
-            cond=lambda k, v: torch.is_tensor(v))
+            self.boxes.clone(),
+            **self._map_extras(
+                lambda k, v: v.clone(), cond=lambda k, v: torch.is_tensor(v)
+            ),
+        )
 
-    def to(self, *args, **kwargs) -> 'Self':
+    def to(self, *args, **kwargs) -> 'BoxList':
         """Recursively apply :meth:`torch.Tensor.to` to Tensors.
 
         Args:
@@ -179,7 +196,8 @@ class BoxList():
         boxes = self.boxes.to(*args, **kwargs)
         extras = self._map_extras(
             func=lambda k, v: v.to(*args, **kwargs),
-            cond=lambda k, v: torch.is_tensor(v))
+            cond=lambda k, v: torch.is_tensor(v),
+        )
         return BoxList(boxes, **extras)
 
     def convert_boxes(self, out_fmt: str) -> torch.Tensor:
@@ -193,57 +211,65 @@ class BoxList():
         return len(self.boxes)
 
     @staticmethod
-    def cat(box_lists: Iterable['Self']) -> 'Self':
+    def cat(box_lists: Iterable['BoxList']) -> 'BoxList':
         boxes = []
-        extras = defaultdict(list)
+        extras_lists: defaultdict[str, list[torch.Tensor]] = defaultdict(list)
         for bl in box_lists:
             boxes.append(bl.boxes)
             for k, v in bl.extras.items():
-                extras[k].append(v)
+                extras_lists[k].append(v)
         boxes = torch.cat(boxes)
-        for k, v in extras.items():
-            extras[k] = torch.cat(v)
-        return BoxList(boxes, **extras)
+        extras = {k: torch.cat(v) for k, v in extras_lists.items()}
+        return BoxList(boxes, 'xyxy', **extras)
 
     def equal(self, other: 'Self') -> bool:
         if len(other) != len(self):
             return False
 
         # Ignore order of boxes.
-        extras = [(v.float().unsqueeze(1) if v.ndim == 1 else v.float())
-                  for v in self.extras.values()]
+        extras = [
+            (v.float().unsqueeze(1) if v.ndim == 1 else v.float())
+            for v in self.extras.values()
+        ]
         cat_arr = torch.cat([self.boxes] + extras, 1)
         self_tups = set([tuple([x.item() for x in row]) for row in cat_arr])
 
-        extras = [(v.float().unsqueeze(1) if v.ndim == 1 else v.float())
-                  for v in other.extras.values()]
+        extras = [
+            (v.float().unsqueeze(1) if v.ndim == 1 else v.float())
+            for v in other.extras.values()
+        ]
         cat_arr = torch.cat([other.boxes] + extras, 1)
         other_tups = set([tuple([x.item() for x in row]) for row in cat_arr])
         return self_tups == other_tups
 
-    def ind_filter(self, inds: Sequence[int]) -> 'Self':
+    def ind_filter(self, inds: Sequence[int] | torch.Tensor) -> 'BoxList':
         boxes = self.boxes[inds]
         extras = self._map_extras(
-            func=lambda k, v: v[inds], cond=lambda k, v: torch.is_tensor(v))
+            func=lambda k, v: v[inds], cond=lambda k, v: torch.is_tensor(v)
+        )
         return BoxList(boxes, **extras)
 
-    def score_filter(self, score_thresh: float = 0.25) -> 'Self':
+    def score_filter(self, score_thresh: float = 0.25) -> 'BoxList':
         scores = self.extras.get('scores')
         if scores is not None:
             return self.ind_filter(scores > score_thresh)
         else:
             raise ValueError('must have scores as key in extras')
 
-    def clip_boxes(self, img_height: int, img_width: int) -> 'Self':
+    def clip_boxes(self, img_height: int, img_width: int) -> 'BoxList':
         boxes = clip_boxes_to_image(self.boxes, (img_height, img_width))
         return BoxList(boxes, **self.extras)
 
-    def nms(self, iou_thresh: float = 0.5) -> torch.Tensor:
+    def nms(self, iou_thresh: float = 0.5) -> 'BoxList':
         if len(self) == 0:
             return self
 
-        good_inds = batched_nms(self.boxes, self.get_field('scores'),
-                                self.get_field('class_ids'), iou_thresh)
+        good_inds = batched_nms(
+            self.boxes,
+            self.get_field('scores'),
+            self.get_field('class_ids'),
+            iou_thresh,
+        )
         return self.ind_filter(good_inds)
 
     def scale(self, yscale: float, xscale: float) -> 'Self':
@@ -273,8 +299,12 @@ def collate_fn(data: Iterable[Sequence]) -> tuple[torch.Tensor, list[BoxList]]:
     return x, y
 
 
-def draw_boxes(x: torch.Tensor, y: BoxList, class_names: Sequence[str],
-               class_colors: Sequence[str]) -> torch.Tensor:
+def draw_boxes(
+    x: torch.Tensor,
+    y: BoxList,
+    class_names: Sequence[str],
+    class_colors: Sequence[str | tuple],
+) -> torch.Tensor:
     """Given an image and a BoxList, draw the boxes in the BoxList on the
     image."""
     boxes = y.boxes
@@ -288,7 +318,7 @@ def draw_boxes(x: torch.Tensor, y: BoxList, class_names: Sequence[str],
                 f'{ann} | {score:.2f}'
                 for ann, score in zip(box_annotations, scores)
             ]
-        box_colors: list[str | tuple[int, ...]] = [
+        box_colors: list[str | tuple[int, int, int]] = [
             tuple(c) if not isinstance(c, str) else c
             for c in np.array(class_colors)[class_ids]
         ]
@@ -302,8 +332,9 @@ def draw_boxes(x: torch.Tensor, y: BoxList, class_names: Sequence[str],
             boxes=boxes,
             labels=box_annotations,
             colors=box_colors,
-            width=2)
-        x = x.permute(1, 2, 0) / 255.
+            width=2,
+        )
+        x = x.permute(1, 2, 0) / 255.0
 
     return x
 
@@ -319,13 +350,16 @@ class TorchVisionODAdapter(nn.Module):
     (which is what the TorchVision models expect).
     """
 
-    def __init__(self,
-                 model: nn.Module,
-                 ignored_output_inds: Sequence[int] = [0]) -> None:
+    def __init__(
+        self,
+        model: 'nn.Module | ONNXRuntimeAdapterForFasterRCNN',
+        ignored_output_inds: Sequence[int] = [0],
+    ) -> None:
         """Constructor.
 
         Args:
-            model (nn.Module): A torchvision object detection model.
+            model (nn.Module | ONNXRuntimeAdapterForFasterRCNN): A torchvision
+                object detection model, or an ONNX-exported one.
             ignored_output_inds (Iterable[int]): Class labels to exclude.
                 Defaults to [0].
         """
@@ -333,10 +367,9 @@ class TorchVisionODAdapter(nn.Module):
         self.model = model
         self.ignored_output_inds = ignored_output_inds
 
-    def forward(self,
-                input: torch.Tensor,
-                targets: Iterable[BoxList] | None = None
-                ) -> dict[str, Any] | list[BoxList]:
+    def forward(
+        self, input: torch.Tensor, targets: Iterable[BoxList] | None = None
+    ) -> dict[str, Any] | list[BoxList]:
         """Forward pass.
 
         Args:
@@ -356,6 +389,9 @@ class TorchVisionODAdapter(nn.Module):
             # models: a dict with keys, 'boxes' and 'labels'.
             # Note: labels (class IDs) must start at 1.
             _targets = [self.boxlist_to_model_input_dict(bl) for bl in targets]
+            assert isinstance(self.model, nn.Module), (
+                'Training is not supported for ONNX models.'
+            )
             loss_dict = self.model(input, _targets)
             return loss_dict
 
@@ -378,7 +414,7 @@ class TorchVisionODAdapter(nn.Module):
         return {
             'boxes': boxlist.boxes,
             # make class IDs 1-indexed
-            'labels': (boxlist.get_field('class_ids') + 1)
+            'labels': (boxlist.get_field('class_ids') + 1),
         }
 
     def model_output_dict_to_boxlist(self, out: dict) -> BoxList:
@@ -400,22 +436,26 @@ class TorchVisionODAdapter(nn.Module):
             boxes=out['boxes'][mask],
             # make class IDs 0-indexed again
             class_ids=(out['labels'][mask] - 1),
-            scores=out['scores'][mask])
+            scores=out['scores'][mask],
+        )
         return boxlist
 
 
 class ONNXRuntimeAdapterForFasterRCNN(ONNXRuntimeAdapter):
     """TorchVision Faster RCNN model exported as ONNX"""
 
-    def __call__(self, x: torch.Tensor | np.ndarray) -> torch.Tensor:
+    def __call__(
+        self, x: torch.Tensor | np.ndarray
+    ) -> list[dict[str, torch.Tensor]]:
         N, *_ = x.shape
-        x = x.numpy()
+        if isinstance(x, torch.Tensor):
+            x = x.numpy()
         outputs = self.ort_session.run(None, dict(x=x))
-        out_dicts = [None] * N
+        out_dicts: list[dict[str, torch.Tensor]] = []
         for i in range(N):
-            boxes, labels, scores = outputs[i * 3:i * 3 + 3]
+            boxes, labels, scores = outputs[i * 3 : i * 3 + 3]
             boxes = torch.from_numpy(boxes)
             labels = torch.from_numpy(labels)
             scores = torch.from_numpy(scores)
-            out_dicts[i] = dict(boxes=boxes, labels=labels, scores=scores)
+            out_dicts.append(dict(boxes=boxes, labels=labels, scores=scores))
         return out_dicts

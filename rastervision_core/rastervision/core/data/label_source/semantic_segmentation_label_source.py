@@ -4,7 +4,7 @@ import numpy as np
 
 from rastervision.core.box import Box
 from rastervision.core.data import ClassConfig
-from rastervision.core.data.label import SemanticSegmentationLabels
+from rastervision.core.data.label import SemanticSegmentationDiscreteLabels
 from rastervision.core.data.label_source.label_source import LabelSource
 from rastervision.core.data.raster_source import RasterSource
 from rastervision.core.data.utils import pad_to_window_size
@@ -16,18 +16,20 @@ if TYPE_CHECKING:
 class SemanticSegmentationLabelSource(LabelSource):
     """A read-only label source for semantic segmentation."""
 
-    def __init__(self,
-                 raster_source: RasterSource,
-                 class_config: ClassConfig,
-                 bbox: Box | None = None):
+    def __init__(
+        self,
+        raster_source: RasterSource,
+        class_config: ClassConfig,
+        bbox: Box | None = None,
+    ):
         """Constructor.
 
         Args:
             raster_source: A raster source that returns a single channel raster
                 with class_ids as values.
-            null_class_id: the null class id used as fill values for when
-                windows go over the edge of the label array. This can be
-                retrieved using ``class_config.null_class_id``.
+            class_config: The class definitions. Its ``null_class_id`` is
+                used as the fill value for parts of a window that extend
+                beyond the edge of the label raster.
             bbox: User-specified crop of the extent. If ``None``, the full
                 extent available in the source file is used.
         """
@@ -36,8 +38,9 @@ class SemanticSegmentationLabelSource(LabelSource):
         if bbox is not None:
             self.set_bbox(bbox)
 
-    def get_labels(self,
-                   window: Box | None = None) -> SemanticSegmentationLabels:
+    def get_labels(
+        self, window: Box | None = None
+    ) -> SemanticSegmentationDiscreteLabels:
         """Get labels for a window.
 
         Args:
@@ -51,10 +54,9 @@ class SemanticSegmentationLabelSource(LabelSource):
             window = self.extent
 
         label_arr = self.get_label_arr(window)
-        labels = SemanticSegmentationLabels.make_empty(
-            extent=self.extent,
-            num_classes=len(self.class_config),
-            smooth=False)
+        labels = SemanticSegmentationDiscreteLabels.make_empty(
+            extent=self.extent, num_classes=len(self.class_config)
+        )
         labels[window] = label_arr
 
         return labels
@@ -81,8 +83,9 @@ class SemanticSegmentationLabelSource(LabelSource):
             label_arr = np.squeeze(label_arr, axis=2)
         h, w = label_arr.shape
         if h < window.height or w < window.width:
-            label_arr = pad_to_window_size(label_arr, window, self.extent,
-                                           self.class_config.null_class_id)
+            label_arr = pad_to_window_size(
+                label_arr, window, self.extent, self.class_config.null_class_id
+            )
         return label_arr
 
     @property

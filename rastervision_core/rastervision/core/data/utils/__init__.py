@@ -1,4 +1,5 @@
-# flake8: noqa
+# The order of these imports matters (to avoid circular imports).
+# isort: skip_file
 
 from rastervision.core.data.utils.misc import *
 from rastervision.core.data.utils.geojson import *

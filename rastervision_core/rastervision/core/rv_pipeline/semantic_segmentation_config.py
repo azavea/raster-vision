@@ -1,17 +1,21 @@
-from typing import TYPE_CHECKING, Literal
 import logging
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import NonNegativeInt as NonNegInt
 import numpy as np
+from pydantic import Field, model_validator
+from pydantic import NonNegativeInt as NonNegInt
 
-from rastervision.pipeline.config import (register_config, Field,
-                                          model_validator)
-from rastervision.core.rv_pipeline.rv_pipeline_config import (PredictOptions,
-                                                              RVPipelineConfig)
-from rastervision.core.rv_pipeline.chip_options import (ChipOptions,
-                                                        WindowSamplingConfig)
 from rastervision.core.data import SemanticSegmentationLabelStoreConfig
 from rastervision.core.evaluation import SemanticSegmentationEvaluatorConfig
+from rastervision.core.rv_pipeline.chip_options import (
+    ChipOptions,
+    WindowSamplingConfig,
+)
+from rastervision.core.rv_pipeline.rv_pipeline_config import (
+    PredictOptions,
+    RVPipelineConfig,
+)
+from rastervision.pipeline.config import register_config
 
 if TYPE_CHECKING:
     from typing import Self
@@ -32,23 +36,30 @@ def ss_chip_options_upgrader(cfg_dict: dict, version: int) -> dict:
 
 
 @register_config(
-    'semantic_segmentation_chip_options', upgrader=ss_chip_options_upgrader)
+    'semantic_segmentation_chip_options', upgrader=ss_chip_options_upgrader
+)
 class SemanticSegmentationChipOptions(ChipOptions):
     """Chipping options for semantic segmentation."""
+
     target_class_ids: list[int] | None = Field(
-        None,
-        description=
-        ('List of class ids considered as targets (ie. those to prioritize when '
-         'creating chips) which is only used in conjunction with the '
-         'target_count_threshold and negative_survival_probability options. Applies '
-         'to the random_sample window method.'))
+        default=None,
+        description=(
+            'List of class ids considered as targets (ie. those to prioritize when '
+            'creating chips) which is only used in conjunction with the '
+            'target_count_threshold and negative_survival_probability options. Applies '
+            'to the random_sample window method.'
+        ),
+    )
     negative_survival_prob: float = Field(
-        1.0, description='Probability of keeping a negative chip.')
+        default=1.0, description='Probability of keeping a negative chip.'
+    )
     target_count_threshold: int = Field(
-        1000,
-        description=
-        ('Minimum number of pixels covering target_classes that a chip must have. '
-         'Applies to the random_sample window method.'))
+        default=1000,
+        description=(
+            'Minimum number of pixels covering target_classes that a chip must have. '
+            'Applies to the random_sample window method.'
+        ),
+    )
 
     def keep_chip(self, chip: np.ndarray, label: np.ndarray) -> bool:
         keep = super().keep_chip(chip, label)
@@ -83,30 +94,34 @@ class SemanticSegmentationChipOptions(ChipOptions):
 @register_config('semantic_segmentation_predict_options')
 class SemanticSegmentationPredictOptions(PredictOptions):
     stride: int | None = Field(
-        None,
+        default=None,
         description='Stride of the sliding window for generating chips. '
         'Allows aggregating multiple predictions for each pixel if less than '
-        'the chip size. Defaults to ``chip_sz``.')
+        'the chip size. Defaults to ``chip_sz``.',
+    )
     crop_sz: NonNegInt | Literal['auto'] | None = Field(
-        None,
-        description=
-        'Number of rows/columns of pixels from the edge of prediction '
+        default=None,
+        description='Number of rows/columns of pixels from the edge of prediction '
         'windows to discard. This is useful because predictions near edges '
         'tend to be lower quality and can result in very visible artifacts '
         'near the edges of chips. If "auto", will be set to half the stride '
-        'if stride is less than chip_sz. Defaults to None.')
+        'if stride is less than chip_sz. Defaults to None.',
+    )
 
     @model_validator(mode='after')
     def set_auto_crop_sz(self) -> 'Self':
         if self.crop_sz == 'auto':
             if self.stride is None:
-                self.validate_stride()
+                # pydantic validators are callable at runtime
+                self.validate_stride()  # pyright: ignore[reportCallIssue]
+            assert self.stride is not None
             overlap_sz = self.chip_sz - self.stride
             if overlap_sz % 2 == 1:
                 log.warning(
                     'Using crop_sz="auto" but overlap size (chip_sz minus '
                     'stride) is odd. This means that one pixel row/col will '
-                    'still overlap after cropping.')
+                    'still overlap after cropping.'
+                )
             self.crop_sz = overlap_sz // 2
         return self
 
@@ -132,7 +147,9 @@ class SemanticSegmentationConfig(RVPipelineConfig):
 
     def build(self, tmp_dir):
         from rastervision.core.rv_pipeline.semantic_segmentation import (
-            SemanticSegmentation)
+            SemanticSegmentation,
+        )
+
         return SemanticSegmentation(self, tmp_dir)
 
     def update(self):

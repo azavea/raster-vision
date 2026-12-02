@@ -1,10 +1,11 @@
-from collections.abc import Callable
 import unittest
+from collections.abc import Callable
 from itertools import product
+from typing import cast
 
 import numpy as np
 from scipy.stats import chisquare
-from shapely.geometry import Polygon, MultiPolygon, MultiPoint
+from shapely.geometry import MultiPoint, MultiPolygon, Polygon
 
 from rastervision.core.data.utils import AoiSampler
 
@@ -21,6 +22,29 @@ class TestAoiSampler(unittest.TestCase):
         p2 = Polygon.from_bounds(5, 5, 15, 15)
         polygon_with_holes = p1 - p2
         self.assertNoError(lambda: AoiSampler([polygon_with_holes]).sample())
+
+    def test_polygon_with_non_convex_hole(self):
+        # The hole's centroid lies outside the hole.
+        outer = Polygon.from_bounds(0, 0, 20, 20)
+        c_shaped_hole = Polygon(
+            [
+                (4, 4),
+                (16, 4),
+                (16, 7),
+                (7, 7),
+                (7, 13),
+                (16, 13),
+                (16, 16),
+                (4, 16),
+            ]
+        )
+        aoi = outer - c_shaped_hole
+        aoi_sampler = AoiSampler([aoi])
+        total_area = sum(t['areas'].sum() for t in aoi_sampler.triangulations)
+        self.assertAlmostEqual(total_area, aoi.area)
+        np.random.seed(0)
+        points = MultiPoint(aoi_sampler.sample(n=500))
+        self.assertTrue(aoi.buffer(1e-9).contains(points))
 
     def test_sampler(self, nsamples: int = 200):
         """Attempt to check if points are distributed uniformly within an AOI.
@@ -54,7 +78,7 @@ class TestAoiSampler(unittest.TestCase):
         vbar = Polygon.from_bounds(xmin=2, ymin=0, xmax=4, ymax=6)
         polygons = MultiPolygon([hbar, vbar])
 
-        aoi_sampler = AoiSampler(polygons)
+        aoi_sampler = AoiSampler(list(polygons.geoms))
 
         # break the polygon up into small blocks of 1x1
         blocks = []
@@ -68,7 +92,11 @@ class TestAoiSampler(unittest.TestCase):
         points = MultiPoint(aoi_sampler.sample(n=nsamples))
         # number of points in each block
         counts = np.array(
-            [len(block.intersection(points).geoms) for block in blocks.geoms])
+            [
+                len(cast(MultiPoint, block.intersection(points)).geoms)
+                for block in blocks.geoms
+            ]
+        )
 
         p_value = chisquare(counts).pvalue
 

@@ -1,21 +1,27 @@
-from typing import TYPE_CHECKING
-from os.path import join
 import logging
-import tempfile
 import shutil
+import tempfile
 from functools import lru_cache
+from os.path import join
+from typing import TYPE_CHECKING
 
 import click
 import numpy as np
 
-from rastervision.pipeline.pipeline import Pipeline
-from rastervision.core.box import Box
-from rastervision.core.data_sample import DataSample
-from rastervision.core.data import Scene, Labels
 from rastervision.core.backend import Backend
+from rastervision.core.box import Box
+from rastervision.core.data import Labels, Scene
+from rastervision.core.data_sample import DataSample
 from rastervision.pipeline.file_system.utils import (
-    download_if_needed, zipdir, get_local_path, upload_or_copy, make_dir,
-    sync_from_dir, file_exists)
+    download_if_needed,
+    file_exists,
+    get_local_path,
+    make_dir,
+    sync_from_dir,
+    upload_or_copy,
+    zipdir,
+)
+from rastervision.pipeline.pipeline import Pipeline
 
 log = logging.getLogger(__name__)
 
@@ -76,21 +82,26 @@ class RVPipeline(Pipeline):
         def build_scene(scene_id: str) -> Scene:
             cfg = scene_id_to_cfg[scene_id]
             scene = cfg.build(
-                class_config, self.tmp_dir, use_transformers=False)
+                class_config, self.tmp_dir, use_transformers=False
+            )
             return scene
 
         # build and run each AnalyzerConfig for each scene group
         for a in self.config.analyzers:
             for group_name, group_ids in dataset.scene_groups.items():
                 if len(group_ids) == 0:
-                    log.info(f'Skipping scene group "{group_name}". '
-                             'Empty scene group.')
+                    log.info(
+                        f'Skipping scene group "{group_name}". '
+                        'Empty scene group.'
+                    )
                     continue
                 group_scenes = (build_scene(id) for id in group_ids)
                 analyzer = a.build(scene_group=(group_name, group_scenes))
 
-                log.info(f'Running {type(analyzer).__name__} on '
-                         f'scene group "{group_name}"...')
+                log.info(
+                    f'Running {type(analyzer).__name__} on '
+                    f'scene group "{group_name}"...'
+                )
                 analyzer.process(group_scenes, self.tmp_dir)
 
     def get_train_windows(self, scene: Scene) -> list[Box]:
@@ -120,6 +131,7 @@ class RVPipeline(Pipeline):
         if not dataset.train_scenes and not dataset.validation_scenes:
             return
         backend = cfg.backend.build(cfg, self.tmp_dir)
+        assert cfg.chip_options is not None
         backend.chip_dataset(dataset, cfg.chip_options)
 
     def train(self):
@@ -134,8 +146,9 @@ class RVPipeline(Pipeline):
         """
         return sample
 
-    def post_process_batch(self, windows: list[Box], chips: np.ndarray,
-                           labels: Labels) -> Labels:
+    def post_process_batch(
+        self, windows: list[Box], chips: np.ndarray, labels: Labels
+    ) -> Labels:
         """Post-process a batch of predictions."""
         return labels
 
@@ -154,16 +167,20 @@ class RVPipeline(Pipeline):
         class_config = self.config.dataset.class_config
         dataset = self.config.dataset.get_split_config(split_ind, num_splits)
 
-        for scene_config in (dataset.validation_scenes + dataset.test_scenes):
+        for scene_config in dataset.validation_scenes + dataset.test_scenes:
             scene = scene_config.build(class_config, self.tmp_dir)
             labels = self.predict_scene(scene)
+            assert scene.label_store is not None
             scene.label_store.save(labels)
 
     def predict_scene(self, scene: Scene) -> Labels:
         if self.backend is None:
             self.build_backend()
+        assert self.backend is not None
+        assert self.config.predict_options is not None
         labels = self.backend.predict_scene(
-            scene, predict_options=self.config.predict_options)
+            scene, predict_options=self.config.predict_options
+        )
         labels = self.post_process_predictions(labels, scene)
         return labels
 
@@ -181,7 +198,8 @@ class RVPipeline(Pipeline):
         def build_scene(scene_id: str) -> Scene:
             cfg = scene_id_to_cfg[scene_id]
             scene = cfg.build(
-                class_config, self.tmp_dir, use_transformers=True)
+                class_config, self.tmp_dir, use_transformers=True
+            )
             return scene
 
         # build and run each EvaluatorConfig for each scene group
@@ -190,21 +208,28 @@ class RVPipeline(Pipeline):
                 if group_name in excluded_groups:
                     continue
                 if len(group_ids) == 0:
-                    log.info(f'Skipping scene group "{group_name}". '
-                             'Empty scene group.')
+                    log.info(
+                        f'Skipping scene group "{group_name}". '
+                        'Empty scene group.'
+                    )
                     continue
                 group_scenes = (build_scene(id) for id in group_ids)
                 evaluator = e.build(
-                    class_config, scene_group=(group_name, group_scenes))
+                    class_config, scene_group=(group_name, group_scenes)
+                )
 
-                log.info(f'Running {type(evaluator).__name__} on '
-                         f'scene group "{group_name}"...')
+                log.info(
+                    f'Running {type(evaluator).__name__} on '
+                    f'scene group "{group_name}"...'
+                )
                 try:
                     evaluator.process(group_scenes, self.tmp_dir)
                 except FileNotFoundError:
-                    log.warning(f'Skipping scene group "{group_name}". '
-                                'Either labels or predictions are missing for '
-                                'some scene.')
+                    log.warning(
+                        f'Skipping scene group "{group_name}". '
+                        'Either labels or predictions are missing for '
+                        'some scene.'
+                    )
 
     def bundle(self):
         """Save a model bundle with whatever is needed to make predictions.
@@ -216,14 +241,17 @@ class RVPipeline(Pipeline):
             bundle_dir = join(tmp_dir, 'bundle')
             make_dir(bundle_dir)
 
+            train_uri = self.config.train_uri
+            assert train_uri is not None
             for fn in self.config.backend.get_bundle_filenames():
-                path = download_if_needed(
-                    join(self.config.train_uri, fn), tmp_dir)
+                path = download_if_needed(join(train_uri, fn), tmp_dir)
                 shutil.copy(path, join(bundle_dir, fn))
 
-            if file_exists(self.config.analyze_uri, include_dir=True):
+            analyze_uri = self.config.analyze_uri
+            assert analyze_uri is not None
+            if file_exists(analyze_uri, include_dir=True):
                 analyze_dst = join(bundle_dir, 'analyze')
-                sync_from_dir(self.config.analyze_uri, analyze_dst)
+                sync_from_dir(analyze_uri, analyze_dst)
 
             path = download_if_needed(self.config.get_config_uri(), tmp_dir)
             shutil.copy(path, join(bundle_dir, 'pipeline-config.json'))

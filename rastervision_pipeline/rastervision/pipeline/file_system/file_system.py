@@ -1,4 +1,4 @@
-from abc import (ABC, abstractmethod)
+from abc import ABC, abstractmethod
 from datetime import datetime
 
 from rastervision.pipeline import registry_ as registry
@@ -19,7 +19,7 @@ class FileSystem(ABC):
     """
 
     @staticmethod
-    def get_file_system(uri: str, mode: str = 'r') -> 'FileSystem':
+    def get_file_system(uri: str, mode: str = 'r') -> type['FileSystem']:
         """Return FileSystem that should be used for the given URI/mode pair.
 
         Args:

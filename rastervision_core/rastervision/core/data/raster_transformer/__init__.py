@@ -1,4 +1,5 @@
-# flake8: noqa
+# The order of these imports matters (to avoid circular imports).
+# isort: skip_file
 
 from rastervision.core.data.raster_transformer.raster_transformer import *
 from rastervision.core.data.raster_transformer.raster_transformer_config import *
@@ -16,18 +17,18 @@ from rastervision.core.data.raster_transformer.rgb_class_transformer import *
 from rastervision.core.data.raster_transformer.rgb_class_transformer_config import *
 
 __all__ = [
-    RasterTransformer.__name__,
-    RasterTransformerConfig.__name__,
-    StatsTransformer.__name__,
-    StatsTransformerConfig.__name__,
-    NanTransformer.__name__,
-    NanTransformerConfig.__name__,
-    CastTransformer.__name__,
-    CastTransformerConfig.__name__,
-    ReclassTransformer.__name__,
-    ReclassTransformerConfig.__name__,
-    MinMaxTransformer.__name__,
-    MinMaxTransformerConfig.__name__,
-    RGBClassTransformer.__name__,
-    RGBClassTransformerConfig.__name__,
+    'RasterTransformer',
+    'RasterTransformerConfig',
+    'StatsTransformer',
+    'StatsTransformerConfig',
+    'NanTransformer',
+    'NanTransformerConfig',
+    'CastTransformer',
+    'CastTransformerConfig',
+    'ReclassTransformer',
+    'ReclassTransformerConfig',
+    'MinMaxTransformer',
+    'MinMaxTransformerConfig',
+    'RGBClassTransformer',
+    'RGBClassTransformerConfig',
 ]

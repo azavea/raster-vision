@@ -1,19 +1,23 @@
-from collections.abc import Callable
 import unittest
+from collections.abc import Callable
 from os.path import join
 from tempfile import NamedTemporaryFile
 
 import numpy as np
 import rasterio
+import rasterio.crs
 from rasterio.enums import ColorInterp
+from rasterio.transform import from_origin
 
-from rastervision.pipeline.file_system import get_tmp_dir
-from rastervision.core import (Box, RasterStats)
-from rastervision.core.data.utils.misc import save_img
+from rastervision.core import Box, RasterStats
 from rastervision.core.data.raster_source import (
-    ChannelOrderError, RasterioSource, RasterioSourceConfig)
+    ChannelOrderError,
+    RasterioSource,
+    RasterioSourceConfig,
+)
 from rastervision.core.data.raster_transformer import StatsTransformerConfig
-
+from rastervision.core.data.utils.misc import save_img
+from rastervision.pipeline.file_system import get_tmp_dir
 from tests import data_file_path
 
 
@@ -27,12 +31,14 @@ class TestRasterioSourceConfig(unittest.TestCase):
     def test_build(self):
         img_path = data_file_path('small-rgb-tile.tif')
         cfg = RasterioSourceConfig(uris=[img_path])
-        self.assertNoError(lambda: cfg.build(tmp_dir=get_tmp_dir()))
+        with get_tmp_dir() as tmp_dir:
+            self.assertNoError(lambda: cfg.build(tmp_dir=tmp_dir))
 
     def test_build_with_bbox(self):
         img_path = data_file_path('small-rgb-tile.tif')
         cfg = RasterioSourceConfig(uris=[img_path], bbox=(0, 0, 1, 1))
-        rs = cfg.build(tmp_dir=get_tmp_dir())
+        with get_tmp_dir() as tmp_dir:
+            rs = cfg.build(tmp_dir=tmp_dir)
         self.assertEqual(rs.bbox, Box(0, 0, 1, 1))
 
 
@@ -51,16 +57,18 @@ class TestRasterioSource(unittest.TestCase):
         width = 100
         nb_channels = 3
         with rasterio.open(
-                img_path,
-                'w',
-                driver='GTiff',
-                height=height,
-                width=width,
-                count=nb_channels,
-                dtype=np.uint8,
-                nodata=1) as img_dataset:
+            img_path,
+            'w',
+            driver='GTiff',
+            height=height,
+            width=width,
+            count=nb_channels,
+            dtype=np.uint8,
+            nodata=1,
+        ) as img_dataset:
             im = np.random.randint(0, 2, (height, width, nb_channels)).astype(
-                np.uint8)
+                np.uint8
+            )
             for channel in range(nb_channels):
                 img_dataset.write(im[:, :, channel], channel + 1)
 
@@ -77,15 +85,17 @@ class TestRasterioSource(unittest.TestCase):
         width = 100
         nb_channels = 3
         with rasterio.open(
-                img_path,
-                'w',
-                driver='GTiff',
-                height=height,
-                width=width,
-                count=nb_channels,
-                dtype=np.uint8) as img_dataset:
+            img_path,
+            'w',
+            driver='GTiff',
+            height=height,
+            width=width,
+            count=nb_channels,
+            dtype=np.uint8,
+        ) as img_dataset:
             im = np.random.randint(0, 2, (height, width, nb_channels)).astype(
-                np.uint8)
+                np.uint8
+            )
             for channel in range(nb_channels):
                 img_dataset.write(im[:, :, channel], channel + 1)
             img_dataset.write_mask(np.zeros(im.shape[0:2]).astype(bool))
@@ -107,7 +117,8 @@ class TestRasterioSource(unittest.TestCase):
         channel_order = [0, 1]
 
         config = RasterioSourceConfig(
-            uris=[img_path], channel_order=channel_order)
+            uris=[img_path], channel_order=channel_order
+        )
         source = config.build(tmp_dir=self.tmp_dir)
         out_chip = source.get_raw_chip(source.extent)
         self.assertEqual(out_chip.shape[2], 3)
@@ -128,7 +139,8 @@ class TestRasterioSource(unittest.TestCase):
         config = RasterioSourceConfig(
             uris=[img_path],
             channel_order=channel_order,
-            transformers=[transformer])
+            transformers=[transformer],
+        )
         rs = config.build(tmp_dir=self.tmp_dir)
         out_chip = rs.get_raw_chip(rs.extent)
         self.assertEqual(out_chip.shape[2], 3)
@@ -141,7 +153,8 @@ class TestRasterioSource(unittest.TestCase):
 
         channel_order = [0, 1, 2]
         config = RasterioSourceConfig(
-            uris=[img_path], channel_order=channel_order)
+            uris=[img_path], channel_order=channel_order
+        )
         source = config.build(tmp_dir=self.tmp_dir)
         out_chip = source.get_chip(source.extent)
         expected_out_chip = np.ones((2, 2, 3)).astype(np.uint8)
@@ -157,7 +170,8 @@ class TestRasterioSource(unittest.TestCase):
         channel_order = [3, 1, 0]
         with self.assertRaises(ChannelOrderError):
             config = RasterioSourceConfig(
-                uris=[img_path], channel_order=channel_order)
+                uris=[img_path], channel_order=channel_order
+            )
             config.build(tmp_dir=self.tmp_dir)
 
     def test_detects_alpha(self):
@@ -205,14 +219,15 @@ class TestRasterioSource(unittest.TestCase):
         width = 100
         nb_channels = 3
         with rasterio.open(
-                img_path,
-                'w',
-                driver='GTiff',
-                height=height,
-                width=width,
-                count=nb_channels,
-                dtype=np.uint8,
-                crs=crs) as img_dataset:
+            img_path,
+            'w',
+            driver='GTiff',
+            height=height,
+            width=width,
+            count=nb_channels,
+            dtype=np.uint8,
+            crs=crs,
+        ) as img_dataset:
             im = np.zeros((height, width, nb_channels)).astype(np.uint8)
             for channel in range(nb_channels):
                 img_dataset.write(im[:, :, channel], channel + 1)
@@ -223,7 +238,8 @@ class TestRasterioSource(unittest.TestCase):
         except Exception:
             self.fail(
                 'Creating RasterioSource with CRS with no EPSG attribute '
-                'raised an exception when it should not have.')
+                'raised an exception when it should not have.'
+            )
 
     def test_extent(self):
         img_path = data_file_path('small-rgb-tile.tif')
@@ -251,13 +267,14 @@ class TestRasterioSource(unittest.TestCase):
         with NamedTemporaryFile('wb') as fp:
             uri = fp.name
             with rasterio.open(
-                    uri,
-                    'w',
-                    driver='GTiff',
-                    height=100,
-                    width=100,
-                    count=1,
-                    dtype=np.uint8) as ds:
+                uri,
+                'w',
+                driver='GTiff',
+                height=100,
+                width=100,
+                count=1,
+                dtype=np.uint8,
+            ) as ds:
                 ds.write_band(1, arr)
             rs = RasterioSource(uris=uri, bbox=Box(10, 10, 90, 90))
             out = rs.get_chip(Box(0, 0, 100, 100))[..., 0]
@@ -266,6 +283,80 @@ class TestRasterioSource(unittest.TestCase):
         mask[:80, :80] = 1
         self.assertTrue(np.all(out[mask] == 1))
         self.assertTrue(np.all(out[~mask] == 0))
+
+    def test_get_chip_resized_overflowing_bbox(self):
+        # a resized window that extends beyond the raster's bbox should only
+        # have the corresponding part of the (resized) chip zeroed
+        path = data_file_path('multi_raster_source/const_100_600x600.tiff')
+        rs = RasterioSource(path)
+        # overflows the top edge by 20 px; resized by a factor of 0.5, so the
+        # top 10 rows should be zero
+        chip = rs.get_chip(Box(-20, 0, 80, 100), out_shape=(50, 50))
+        self.assertEqual(chip.shape, (50, 50, 1))
+        np.testing.assert_array_equal(chip[:10], 0)
+        # row 10 is not zeroed, but bilinear resampling blends in the zeros
+        # beyond the edge
+        self.assertTrue(np.all(chip[10] > 0))
+        np.testing.assert_array_equal(chip[11:], 100)
+
+        # with a user-specified bbox (200 x 200): the window overflows the
+        # bottom by 50 px and the right by 60 px; resized by a factor of 0.25
+        rs = RasterioSource(path, bbox=Box(100, 100, 300, 300))
+        chip = rs.get_chip(Box(150, 160, 250, 260), out_shape=(25, 25))
+        # bottom: 50 * 0.25 = 12.5 -> 12 rows; right: 60 * 0.25 = 15 cols
+        np.testing.assert_array_equal(chip[13:], 0)
+        np.testing.assert_array_equal(chip[:, 10:], 0)
+        np.testing.assert_array_equal(chip[:13, :10], 100)
+
+    def test_get_chip_reprojected(self):
+        # 2-band uint16 raster with nodata=5 and some valid zeros
+        img_path = join(self.tmp_dir, 'tmp.tif')
+        transform = from_origin(1000, 2000, 2, 2)
+        im = (np.arange(2 * 50 * 60).reshape(2, 50, 60) % 7).astype(np.uint16)
+        im[:, :, :5] = 0
+        with rasterio.open(
+            img_path,
+            'w',
+            driver='GTiff',
+            height=50,
+            width=60,
+            count=2,
+            dtype=np.uint16,
+            crs='EPSG:32617',
+            transform=transform,
+            nodata=5,
+        ) as ds:
+            ds.write(im)
+        expected = im.transpose(1, 2, 0).copy()
+        expected[expected == 5] = 0
+
+        rs = RasterioSource(img_path, channel_order=[1, 0])
+        # same grid, shifted so that it extends 10 pixels beyond the left
+        # and top edges of the raster
+        dst_transform = from_origin(980, 2020, 2, 2)
+        chip = rs.get_chip_reprojected('EPSG:32617', dst_transform, (40, 30))
+        self.assertEqual(chip.shape, (40, 30, 2))
+        self.assertEqual(chip.dtype, np.uint16)
+        # not covered by the raster
+        np.testing.assert_array_equal(chip[:10], 0)
+        np.testing.assert_array_equal(chip[:, :10], 0)
+        # covered: exact values (w/ channel_order applied), nodata -> 0
+        np.testing.assert_array_equal(
+            chip[10:, 10:], expected[:30, :20, [1, 0]]
+        )
+
+        # bands
+        chip = rs.get_chip_reprojected(
+            'EPSG:32617', dst_transform, (40, 30), bands=[1]
+        )
+        np.testing.assert_array_equal(chip[10:, 10:, 0], expected[:30, :20, 0])
+
+        # bbox: pixels outside of it are zero
+        rs = RasterioSource(img_path, bbox=Box(10, 10, 50, 60))
+        chip = rs.get_chip_reprojected('EPSG:32617', transform, (50, 60))
+        np.testing.assert_array_equal(chip[:10], 0)
+        np.testing.assert_array_equal(chip[:, :10], 0)
+        np.testing.assert_array_equal(chip[10:, 10:], expected[10:, 10:])
 
 
 if __name__ == '__main__':

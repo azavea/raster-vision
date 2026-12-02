@@ -1,9 +1,14 @@
-from collections.abc import Callable
 import unittest
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import ValidationError
 
 from rastervision.core.data.class_config import (
-    ClassConfig, DEFAULT_NULL_CLASS_NAME, DEFAULT_NULL_CLASS_COLOR)
-from rastervision.pipeline.config import ValidationError
+    DEFAULT_NULL_CLASS_COLOR,
+    DEFAULT_NULL_CLASS_NAME,
+    ClassConfig,
+)
 
 
 class TestClassConfig(unittest.TestCase):
@@ -14,28 +19,30 @@ class TestClassConfig(unittest.TestCase):
             self.fail(msg)
 
     def test_len_validation(self):
-        args = dict(names=['a', 'b'], colors=['red', 'green'])
+        args: dict[str, Any] = dict(names=['a', 'b'], colors=['red', 'green'])
         self.assertNoError(lambda: ClassConfig(**args))
 
         args = dict(names=['a', 'b'], colors=['red'])
         self.assertRaises(ValidationError, lambda: ClassConfig(**args))
 
     def test_auto_colors_initialization(self):
-        args = dict(names=['a', 'b'])
+        args: dict[str, Any] = dict(names=['a', 'b'])
         self.assertNoError(lambda: ClassConfig(**args))
 
         cfg = ClassConfig(**args)
+        assert cfg.colors is not None
         self.assertEqual(len(cfg.names), len(cfg.colors))
 
     def test_null_class_validation(self):
-        args = dict(names=['a', 'b'], null_class='a')
+        args: dict[str, Any] = dict(names=['a', 'b'], null_class='a')
         self.assertNoError(lambda: ClassConfig(**args))
 
         args = dict(names=['a', 'b'], null_class='c')
         self.assertRaises(ValidationError, lambda: ClassConfig(**args))
 
         cfg = ClassConfig(
-            names=['a', 'b', DEFAULT_NULL_CLASS_NAME], null_class=None)
+            names=['a', 'b', DEFAULT_NULL_CLASS_NAME], null_class=None
+        )
         self.assertEqual(cfg.null_class, DEFAULT_NULL_CLASS_NAME)
 
         args = dict(names=['a', 'b', DEFAULT_NULL_CLASS_NAME], null_class='a')
@@ -44,6 +51,7 @@ class TestClassConfig(unittest.TestCase):
     def test_ensure_null_class(self):
         cfg = ClassConfig(names=['a', 'b'])
         cfg.ensure_null_class()
+        assert cfg.colors is not None
         self.assertEqual(len(cfg.names), 3)
         self.assertEqual(len(cfg.colors), 3)
         self.assertEqual(cfg.names[-1], DEFAULT_NULL_CLASS_NAME)
@@ -53,6 +61,7 @@ class TestClassConfig(unittest.TestCase):
         cfg.ensure_null_class()
         cfg.ensure_null_class()
         cfg.ensure_null_class()
+        assert cfg.colors is not None
         self.assertEqual(len(cfg.names), 3)
         self.assertEqual(len(cfg.colors), 3)
         self.assertEqual(cfg.names[-1], DEFAULT_NULL_CLASS_NAME)
@@ -60,12 +69,15 @@ class TestClassConfig(unittest.TestCase):
 
         cfg = ClassConfig(names=['a', 'b'], null_class='a')
         cfg.ensure_null_class()
+        assert cfg.colors is not None
         self.assertEqual(len(cfg.names), 2)
         self.assertEqual(len(cfg.colors), 2)
 
         cfg = ClassConfig(
-            names=['a', 'b'], colors=['red', DEFAULT_NULL_CLASS_COLOR])
+            names=['a', 'b'], colors=['red', DEFAULT_NULL_CLASS_COLOR]
+        )
         cfg.ensure_null_class()
+        assert cfg.colors is not None
         self.assertEqual(len(cfg.names), 3)
         self.assertEqual(len(cfg.colors), 3)
         self.assertEqual(cfg.names[-1], DEFAULT_NULL_CLASS_NAME)

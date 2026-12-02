@@ -1,12 +1,19 @@
-from rastervision.core.data.raster_source import (RasterSourceConfig,
-                                                  RasterizedSourceConfig)
+from pydantic import Field
+
 from rastervision.core.data.label_source import (
-    LabelSourceConfig, SemanticSegmentationLabelSource)
-from rastervision.pipeline.config import (register_config, Field)
+    LabelSourceConfig,
+    SemanticSegmentationLabelSource,
+)
+from rastervision.core.data.raster_source import (
+    RasterizedSourceConfig,
+    RasterSourceConfig,
+)
+from rastervision.pipeline.config import register_config
 
 
-def ss_label_source_config_upgrader(cfg_dict: dict,
-                                    version: int) -> dict:  # pragma: no cover
+def ss_label_source_config_upgrader(
+    cfg_dict: dict, version: int
+) -> dict:  # pragma: no cover
     if version == 3:
         # removed in version 4
         cfg_dict.pop('rgb_class_config', None)
@@ -15,15 +22,18 @@ def ss_label_source_config_upgrader(cfg_dict: dict,
 
 @register_config(
     'semantic_segmentation_label_source',
-    upgrader=ss_label_source_config_upgrader)
+    upgrader=ss_label_source_config_upgrader,
+)
 class SemanticSegmentationLabelSourceConfig(LabelSourceConfig):
     """Configure a :class:`.SemanticSegmentationLabelSource`."""
 
     raster_source: RasterSourceConfig | RasterizedSourceConfig = Field(
-        ..., description='The labels in the form of rasters.')
+        ..., description='The labels in the form of rasters.'
+    )
 
-    def build(self, class_config, crs_transformer, bbox=None,
-              tmp_dir=None) -> SemanticSegmentationLabelSource:
+    def build(
+        self, class_config, crs_transformer, bbox=None, tmp_dir=None
+    ) -> SemanticSegmentationLabelSource:
         if isinstance(self.raster_source, RasterizedSourceConfig):
             rs = self.raster_source.build(class_config, crs_transformer, bbox)
         else:

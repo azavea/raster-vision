@@ -1,22 +1,26 @@
 from typing import TYPE_CHECKING, Iterable
-from rastervision.pipeline.config import register_config
-from rastervision.core.evaluation.classification_evaluator_config import (
-    ClassificationEvaluatorConfig)
+
 from rastervision.core.evaluation.chip_classification_evaluator import (
-    ChipClassificationEvaluator)
+    ChipClassificationEvaluator,
+)
+from rastervision.core.evaluation.classification_evaluator_config import (
+    ClassificationEvaluatorConfig,
+)
+from rastervision.pipeline.config import register_config
 
 if TYPE_CHECKING:
-    from rastervision.core.data import ClassConfig
+    from rastervision.core.data import ClassConfig, Scene
 
 
 @register_config('chip_classification_evaluator')
 class ChipClassificationEvaluatorConfig(ClassificationEvaluatorConfig):
     """Configure a :class:`.ChipClassificationEvaluator`."""
 
-    def build(self,
-              class_config: 'ClassConfig',
-              scene_group: tuple[str, Iterable[str]] | None = None
-              ) -> ChipClassificationEvaluator:
+    def build(
+        self,
+        class_config: 'ClassConfig',
+        scene_group: tuple[str, Iterable['Scene']] | None = None,
+    ) -> ChipClassificationEvaluator:
         if scene_group is None:
             output_uri = self.get_output_uri()
         else:

@@ -1,22 +1,28 @@
-from typing import TYPE_CHECKING
-from os.path import join, basename
 import uuid
+from os.path import basename, join
+from typing import TYPE_CHECKING, cast
 
-from rastervision.pipeline.file_system import json_to_file
-from rastervision.core.data_sample import DataSample
 from rastervision.core.data.label import ObjectDetectionLabels
+from rastervision.core.data_sample import DataSample
+from rastervision.pipeline.file_system import json_to_file
 from rastervision.pytorch_backend.pytorch_learner_backend import (
-    PyTorchLearnerSampleWriter, PyTorchLearnerBackend)
+    PyTorchLearnerBackend,
+    PyTorchLearnerSampleWriter,
+)
 from rastervision.pytorch_backend.utils import chip_collate_fn_od
+from rastervision.pytorch_learner.object_detection_utils import BoxList
 from rastervision.pytorch_learner.utils import predict_scene_od
 
 if TYPE_CHECKING:
     from rastervision.core.data import DatasetConfig, Scene
-    from rastervision.core.rv_pipeline import (ChipOptions,
-                                               ObjectDetectionPredictOptions)
-    from rastervision.pytorch_learner.object_detection_utils import BoxList
+    from rastervision.core.rv_pipeline import (
+        ChipOptions,
+        ObjectDetectionPredictOptions,
+    )
+    from rastervision.pytorch_learner import ObjectDetectionLearner
     from rastervision.pytorch_learner.object_detection_learner_config import (
-        ObjectDetectionGeoDataConfig)
+        ObjectDetectionGeoDataConfig,
+    )
 
 
 class PyTorchObjectDetectionSampleWriter(PyTorchLearnerSampleWriter):
@@ -26,19 +32,13 @@ class PyTorchObjectDetectionSampleWriter(PyTorchLearnerSampleWriter):
         super().__enter__()
 
         self.splits = {
-            'train': {
-                'images': [],
-                'annotations': []
-            },
-            'valid': {
-                'images': [],
-                'annotations': []
-            }
+            'train': {'images': [], 'annotations': []},
+            'valid': {'images': [], 'annotations': []},
         }
-        self.categories = [{
-            'id': class_id,
-            'name': class_name
-        } for class_id, class_name in enumerate(self.class_config.names)]
+        self.categories = [
+            {'id': class_id, 'name': class_name}
+            for class_id, class_name in enumerate(self.class_config.names)
+        ]
 
         return self
 
@@ -55,7 +55,7 @@ class PyTorchObjectDetectionSampleWriter(PyTorchLearnerSampleWriter):
             coco_dict = {
                 'images': images,
                 'annotations': annotations,
-                'categories': self.categories
+                'categories': self.categories,
             }
             json_to_file(coco_dict, labels_path)
 
@@ -77,52 +77,65 @@ class PyTorchObjectDetectionSampleWriter(PyTorchLearnerSampleWriter):
         images = self.splits[split]['images']
         annotations = self.splits[split]['annotations']
 
-        images.append({
-            'file_name': basename(img_path),
-            'id': self.sample_ind,
-            'height': sample.chip.shape[0],
-            'width': sample.chip.shape[1]
-        })
+        images.append(
+            {
+                'file_name': basename(img_path),
+                'id': self.sample_ind,
+                'height': sample.chip.shape[0],
+                'width': sample.chip.shape[1],
+            }
+        )
 
-        boxlist: 'BoxList' = sample.label
+        boxlist = sample.label
+        assert isinstance(boxlist, BoxList)
         npboxes = boxlist.convert_boxes('xywh')
         class_ids = boxlist.get_field('class_ids')
         for i, (bbox, class_id) in enumerate(zip(npboxes, class_ids)):
             bbox = [int(v) for v in bbox]
             class_id = int(class_id)
-            annotations.append({
-                'id': f'{self.sample_ind}-{i}',
-                'image_id': self.sample_ind,
-                'bbox': bbox,
-                'category_id': class_id,
-            })
+            annotations.append(
+                {
+                    'id': f'{self.sample_ind}-{i}',
+                    'image_id': self.sample_ind,
+                    'bbox': bbox,
+                    'category_id': class_id,
+                }
+            )
 
 
 class PyTorchObjectDetection(PyTorchLearnerBackend):
     def get_sample_writer(self):
+        assert self.pipeline_cfg.chip_uri is not None
         output_uri = join(self.pipeline_cfg.chip_uri, f'{uuid.uuid4()}.zip')
         return PyTorchObjectDetectionSampleWriter(
-            output_uri, self.pipeline_cfg.dataset.class_config, self.tmp_dir)
+            output_uri, self.pipeline_cfg.dataset.class_config, self.tmp_dir
+        )
 
-    def chip_dataset(self,
-                     dataset: 'DatasetConfig',
-                     chip_options: 'ChipOptions',
-                     dataloader_kw: dict = {}) -> None:
+    def chip_dataset(
+        self,
+        dataset: 'DatasetConfig',
+        chip_options: 'ChipOptions',
+        dataloader_kw: dict = {},
+    ) -> None:
         dataloader_kw = dict(**dataloader_kw, collate_fn=chip_collate_fn_od)
         return super().chip_dataset(dataset, chip_options, dataloader_kw)
 
-    def predict_scene(self, scene: 'Scene',
-                      predict_options: 'ObjectDetectionPredictOptions'
-                      ) -> ObjectDetectionLabels:
+    def predict_scene(
+        self, scene: 'Scene', predict_options: 'ObjectDetectionPredictOptions'
+    ) -> ObjectDetectionLabels:
         if self.learner is None:
             self.load_model()
-        labels = predict_scene_od(self.learner, scene, predict_options)
+        assert self.learner is not None
+        learner = cast('ObjectDetectionLearner', self.learner)
+        labels = predict_scene_od(learner, scene, predict_options)
         return labels
 
     def _make_chip_data_config(
-            self, dataset: 'DatasetConfig',
-            chip_options: 'ChipOptions') -> 'ObjectDetectionGeoDataConfig':
-        from rastervision.pytorch_learner import (ObjectDetectionGeoDataConfig)
+        self, dataset: 'DatasetConfig', chip_options: 'ChipOptions'
+    ) -> 'ObjectDetectionGeoDataConfig':
+        from rastervision.pytorch_learner import ObjectDetectionGeoDataConfig
+
         data_config = ObjectDetectionGeoDataConfig(
-            scene_dataset=dataset, sampling=chip_options.sampling)
+            scene_dataset=dataset, sampling=chip_options.sampling
+        )
         return data_config

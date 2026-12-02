@@ -1,19 +1,25 @@
-from typing import TYPE_CHECKING, Iterator
 from os.path import join
+from typing import TYPE_CHECKING, Iterator
 
-from rastervision.pipeline.config import register_config, Config, Field
-from rastervision.core.data.label_store import (LabelStoreConfig,
-                                                SemanticSegmentationLabelStore)
-from rastervision.core.data.utils import (denoise, mask_to_building_polygons,
-                                          mask_to_polygons)
+from pydantic import Field
+
+from rastervision.core.data.label_store import (
+    LabelStoreConfig,
+    SemanticSegmentationLabelStore,
+)
+from rastervision.core.data.utils import (
+    denoise,
+    mask_to_building_polygons,
+    mask_to_polygons,
+)
+from rastervision.pipeline.config import Config, register_config
 
 if TYPE_CHECKING:
     import numpy as np
     from shapely.geometry.base import BaseGeometry
 
     from rastervision.core.box import Box
-    from rastervision.core.data import (ClassConfig, CRSTransformer,
-                                        SceneConfig)
+    from rastervision.core.data import ClassConfig, CRSTransformer, SceneConfig
     from rastervision.core.rv_pipeline import RVPipelineConfig
 
 
@@ -30,34 +36,37 @@ def vo_config_upgrader(cfg_dict: dict, version: int) -> dict:
 @register_config('vector_output', upgrader=vo_config_upgrader)
 class VectorOutputConfig(Config):
     """Config for vectorized semantic segmentation predictions."""
+
     class_id: int = Field(
-        ...,
-        description='The prediction class that is to turned into vectors.')
+        ..., description='The prediction class that is to turned into vectors.'
+    )
     denoise: int = Field(
-        8,
+        default=8,
         description='Diameter of the circular structural element used to '
         'remove high-frequency signals from the image. Smaller values will '
         'reduce less noise and make vectorization slower and more memory '
         'intensive (especially for large images). Larger values will remove '
         'more noise and make vectorization faster but might also remove '
-        'legitimate detections.')
+        'legitimate detections.',
+    )
     threshold: float | None = Field(
-        None,
+        default=None,
         description='Probability threshold for creating the binary mask for '
         'the pixels of this class. Pixels will be considered to belong to '
         'this class if their probability for this class is >= ``threshold``. '
         'Note that Raster Vision treats classes as mutually exclusive so the '
         'threshold should vary with the number of total classes. '
         '``None`` is equivalent to setting this to (1 / num_classes). '
-        'Defaults to ``None``.')
+        'Defaults to ``None``.',
+    )
 
     def vectorize(self, mask: 'np.ndarray') -> Iterator['BaseGeometry']:
-        """Vectorize binary mask representing the target class into polygons.
-        """
+        """Vectorize binary mask representing the target class into polygons."""
         raise NotImplementedError()
 
-    def get_uri(self, root: str,
-                class_config: 'ClassConfig | None' = None) -> str:
+    def get_uri(
+        self, root: str, class_config: 'ClassConfig | None' = None
+    ) -> str:
         if class_config is not None:
             class_name = class_config.get_name(self.class_id)
             uri = join(root, f'class-{self.class_id}-{class_name}.json')
@@ -87,25 +96,30 @@ def building_vo_config_upgrader(cfg_dict: dict, version: int) -> dict:
 
 
 @register_config(
-    'building_vector_output', upgrader=building_vo_config_upgrader)
+    'building_vector_output', upgrader=building_vo_config_upgrader
+)
 class BuildingVectorOutputConfig(VectorOutputConfig):
     """Config for vectorized semantic segmentation predictions.
 
     Intended to break up clusters of buildings.
     """
+
     min_area: float = Field(
-        0.0,
+        default=0.0,
         description='Minimum area (in pixels^2) of anything that can be '
         'considered to be a building or a cluster of buildings. The goal is '
-        'to distinguish between buildings and artifacts.')
+        'to distinguish between buildings and artifacts.',
+    )
     element_width_factor: float = Field(
-        0.5,
+        default=0.5,
         description='Width of the structural element used to break building '
-        'clusters as a fraction of the width of the cluster.')
+        'clusters as a fraction of the width of the cluster.',
+    )
     element_thickness: float = Field(
-        0.001,
+        default=0.001,
         description='Thickness of the structural element that is used to '
-        'break building clusters.')
+        'break building clusters.',
+    )
 
     def vectorize(self, mask: 'np.ndarray') -> Iterator['BaseGeometry']:
         if self.denoise > 0:
@@ -114,7 +128,8 @@ class BuildingVectorOutputConfig(VectorOutputConfig):
             mask=mask,
             min_area=self.min_area,
             width_factor=self.element_width_factor,
-            thickness=self.element_thickness)
+            thickness=self.element_thickness,
+        )
         return polygons
 
 
@@ -125,38 +140,49 @@ class SemanticSegmentationLabelStoreConfig(LabelStoreConfig):
     Stores class raster as GeoTIFF, and can optionally vectorizes predictions and stores
     them in GeoJSON files.
     """
+
     uri: str | None = Field(
-        None,
+        default=None,
         description=(
             'URI of file with predictions. If None, and this Config is part of '
             'a SceneConfig inside an RVPipelineConfig, this fiend will be '
-            'auto-generated.'))
+            'auto-generated.'
+        ),
+    )
     vector_output: list[VectorOutputConfig] = []
     rgb: bool = Field(
-        False,
-        description=
-        ('If True, save prediction class_ids in RGB format using the colors in '
-         'class_config.'))
+        default=False,
+        description=(
+            'If True, save prediction class_ids in RGB format using the colors in '
+            'class_config.'
+        ),
+    )
     smooth_output: bool = Field(
-        False,
+        default=False,
         description='If True, expects labels to be continuous values '
         'representing class scores and stores both scores and discrete '
-        'labels.')
+        'labels.',
+    )
     smooth_as_uint8: bool = Field(
-        False,
+        default=False,
         description='If True, stores smooth scores as uint8, resulting in '
         'loss of precision, but reduced file size. Only used if '
-        'smooth_output=True.')
+        'smooth_output=True.',
+    )
     rasterio_block_size: int = Field(
-        256,
+        default=256,
         description='blockxsize and blockysize params in rasterio.open() will '
-        'be set to this.')
+        'be set to this.',
+    )
 
-    def build(self,
-              class_config: 'ClassConfig',
-              crs_transformer: 'CRSTransformer',
-              bbox: 'Box',
-              tmp_dir: str | None = None) -> SemanticSegmentationLabelStore:
+    def build(
+        self,
+        class_config: 'ClassConfig',
+        crs_transformer: 'CRSTransformer',
+        bbox: 'Box | None' = None,
+        tmp_dir: str | None = None,
+    ) -> SemanticSegmentationLabelStore:
+        assert self.uri is not None
         class_config.ensure_null_class()
 
         label_store = SemanticSegmentationLabelStore(
@@ -169,13 +195,17 @@ class SemanticSegmentationLabelStoreConfig(LabelStoreConfig):
             save_as_rgb=self.rgb,
             smooth_output=self.smooth_output,
             smooth_as_uint8=self.smooth_as_uint8,
-            rasterio_block_size=self.rasterio_block_size)
+            rasterio_block_size=self.rasterio_block_size,
+        )
 
         return label_store
 
-    def update(self,
-               pipeline: 'RVPipelineConfig | None' = None,
-               scene: 'SceneConfig | None' = None):
+    def update(
+        self,
+        pipeline: 'RVPipelineConfig | None' = None,
+        scene: 'SceneConfig | None' = None,
+    ):
         if pipeline is not None and scene is not None:
             if self.uri is None:
+                assert pipeline.predict_uri is not None
                 self.uri = join(pipeline.predict_uri, f'{scene.id}')

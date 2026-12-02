@@ -1,4 +1,5 @@
-# flake8: noqa
+# The order of these imports matters (to avoid circular imports).
+# isort: skip_file
 
 from rastervision.core.evaluation.evaluation_item import *
 from rastervision.core.evaluation.class_evaluation_item import *
@@ -18,20 +19,20 @@ from rastervision.core.evaluation.object_detection_evaluator import *
 from rastervision.core.evaluation.object_detection_evaluator_config import *
 
 __all__ = [
-    EvaluationItem.__name__,
-    ClassEvaluationItem.__name__,
-    Evaluator.__name__,
-    EvaluatorConfig.__name__,
-    ClassificationEvaluation.__name__,
-    ClassificationEvaluator.__name__,
-    ClassificationEvaluatorConfig.__name__,
-    ChipClassificationEvaluation.__name__,
-    ChipClassificationEvaluator.__name__,
-    ChipClassificationEvaluatorConfig.__name__,
-    SemanticSegmentationEvaluation.__name__,
-    SemanticSegmentationEvaluator.__name__,
-    SemanticSegmentationEvaluatorConfig.__name__,
-    ObjectDetectionEvaluation.__name__,
-    ObjectDetectionEvaluator.__name__,
-    ObjectDetectionEvaluatorConfig.__name__,
+    'EvaluationItem',
+    'ClassEvaluationItem',
+    'Evaluator',
+    'EvaluatorConfig',
+    'ClassificationEvaluation',
+    'ClassificationEvaluator',
+    'ClassificationEvaluatorConfig',
+    'ChipClassificationEvaluation',
+    'ChipClassificationEvaluator',
+    'ChipClassificationEvaluatorConfig',
+    'SemanticSegmentationEvaluation',
+    'SemanticSegmentationEvaluator',
+    'SemanticSegmentationEvaluatorConfig',
+    'ObjectDetectionEvaluation',
+    'ObjectDetectionEvaluator',
+    'ObjectDetectionEvaluatorConfig',
 ]

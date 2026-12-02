@@ -1,10 +1,10 @@
-from typing import TYPE_CHECKING
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from rastervision.core.data_sample import DataSample
     from rastervision.core.data import DatasetConfig, Labels, Scene
+    from rastervision.core.data_sample import DataSample
     from rastervision.core.rv_pipeline import ChipOptions, PredictOptions
 
 
@@ -32,11 +32,15 @@ class Backend(ABC):
         """Returns a SampleWriter for this Backend."""
 
     @abstractmethod
-    def train(self):
+    def train(self, source_bundle_uri: str | None = None):
         """Train a model.
 
         This should download chips created by the SampleWriter, train the model, and
         then saving it to disk.
+
+        Args:
+            source_bundle_uri: If provided, the model is loaded from this
+                model-bundle before training. Defaults to ``None``.
         """
 
     @abstractmethod
@@ -48,8 +52,9 @@ class Backend(ABC):
         """
 
     @abstractmethod
-    def predict_scene(self, scene: 'Scene',
-                      predict_options: 'PredictOptions') -> 'Labels':
+    def predict_scene(
+        self, scene: 'Scene', predict_options: 'PredictOptions'
+    ) -> 'Labels':
         """Return predictions for an entire scene using the model.
 
         Args:
@@ -61,8 +66,9 @@ class Backend(ABC):
         """
 
     @abstractmethod
-    def chip_dataset(self, dataset: 'DatasetConfig',
-                     chip_options: 'ChipOptions') -> None:
+    def chip_dataset(
+        self, dataset: 'DatasetConfig', chip_options: 'ChipOptions'
+    ) -> None:
         """Create and write chips for scenes in a :class:`.DatasetConfig`.
 
         Args:

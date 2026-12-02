@@ -1,8 +1,10 @@
 import os
 import unittest
+from typing import cast
 
-from rastervision.pipeline import rv_config_ as rv_config
 from rastervision.aws_batch.aws_batch_runner import AWSBatchRunner
+from rastervision.pipeline import rv_config_ as rv_config
+from rastervision.pipeline.pipeline import Pipeline
 
 
 class MockPipeline:
@@ -13,7 +15,7 @@ class MockPipeline:
 
 class TestAWSBatchRunner(unittest.TestCase):
     def test_build_cmd(self):
-        pipeline = MockPipeline()
+        pipeline = cast(Pipeline, MockPipeline())
         runner = AWSBatchRunner()
         rv_config.set_verbosity(4)
         cmd, args = runner.build_cmd(
@@ -21,16 +23,24 @@ class TestAWSBatchRunner(unittest.TestCase):
             'config.json',
             pipeline,
             num_splits=2,
-            pipeline_run_name='test')
+            pipeline_run_name='test',
+        )
         cmd_expected = [
-            'python', '-m', 'rastervision.pipeline.cli', '-vvv', 'run_command',
-            'config.json', 'predict', '--runner', 'batch'
+            'python',
+            '-m',
+            'rastervision.pipeline.cli',
+            '-vvv',
+            'run_command',
+            'config.json',
+            'predict',
+            '--runner',
+            'batch',
         ]
         args_expected = {
             'num_array_jobs': None,
             'use_gpu': False,
             'job_queue': None,
-            'job_def': None
+            'job_def': None,
         }
         self.assertListEqual(cmd, cmd_expected)
         self.assertTrue(args['job_name'].startswith('test'))

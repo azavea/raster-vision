@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+
 from rastervision.core.data.raster_transformer import RasterTransformer
 
 if TYPE_CHECKING:
@@ -26,10 +27,10 @@ class ReclassTransformer(RasterTransformer):
             Array of shape (..., H, W, C)
         """
         masks = []
-        for (value_from, value_to) in self.mapping.items():
-            mask = (chip == value_from)
+        for value_from, value_to in self.mapping.items():
+            mask = chip == value_from
             masks.append((mask, value_to))
-        for (mask, value_to) in masks:
+        for mask, value_to in masks:
             chip[mask] = value_to
 
         return chip

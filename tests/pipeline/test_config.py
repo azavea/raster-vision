@@ -1,12 +1,18 @@
+import unittest
 from collections.abc import Callable
 from os.path import join
-import unittest
 
-from rastervision.pipeline.file_system.utils import get_tmp_dir, json_to_file
-from rastervision.pipeline.config import (
-    Config, register_config, build_config, upgrade_config, ValidationError)
-from rastervision.pipeline.pipeline_config import (PipelineConfig)
+from pydantic import ValidationError
+
 from rastervision.pipeline import registry_ as registry
+from rastervision.pipeline.config import (
+    Config,
+    build_config,
+    register_config,
+    upgrade_config,
+)
+from rastervision.pipeline.file_system.utils import get_tmp_dir, json_to_file
+from rastervision.pipeline.pipeline_config import PipelineConfig
 
 
 def a_upgrader(cfg_dict, version):
@@ -74,51 +80,29 @@ class TestConfig(unittest.TestCase):
 
     def test_to_from(self):
         cfg = CConfig(
-            al=[AConfig(), ASub1Config(),
-                ASub2Config()],
+            al=[AConfig(), ASub1Config(), ASub2Config()],
             bl=[BConfig()],
             a=ASub1Config(),
             b=BConfig(),
             plugin_versions=self.plugin_versions,
             root_uri=None,
-            rv_config=None)
+            rv_config=None,
+        )
 
         exp_dict = {
-            'plugin_versions':
-            self.plugin_versions,
-            'root_uri':
-            None,
-            'rv_config':
-            None,
-            'type_hint':
-            'c',
-            'a': {
-                'type_hint': 'asub1',
-                'x': 'x',
-                'y': 'y'
-            },
-            'al': [{
-                'type_hint': 'a',
-                'x': 'x'
-            }, {
-                'type_hint': 'asub1',
-                'x': 'x',
-                'y': 'y'
-            }, {
-                'type_hint': 'asub2',
-                'x': 'x',
-                'y': 'y'
-            }],
-            'b': {
-                'type_hint': 'b',
-                'x': 'x'
-            },
-            'bl': [{
-                'type_hint': 'b',
-                'x': 'x'
-            }],
-            'x':
-            'x'
+            'plugin_versions': self.plugin_versions,
+            'root_uri': None,
+            'rv_config': None,
+            'type_hint': 'c',
+            'a': {'type_hint': 'asub1', 'x': 'x', 'y': 'y'},
+            'al': [
+                {'type_hint': 'a', 'x': 'x'},
+                {'type_hint': 'asub1', 'x': 'x', 'y': 'y'},
+                {'type_hint': 'asub2', 'x': 'x', 'y': 'y'},
+            ],
+            'b': {'type_hint': 'b', 'x': 'x'},
+            'bl': [{'type_hint': 'b', 'x': 'x'}],
+            'x': 'x',
         }
 
         self.assertDictEqual(cfg.dict(with_rv_metadata=False), exp_dict)
@@ -126,7 +110,7 @@ class TestConfig(unittest.TestCase):
 
     def test_no_extras(self):
         with self.assertRaises(ValidationError):
-            BConfig(zz='abc')
+            BConfig(zz='abc')  # pyright: ignore[reportCallIssue]
 
     def test_upgrade(self):
         plugin_versions_v0 = dict(self.plugin_versions)
@@ -136,79 +120,35 @@ class TestConfig(unittest.TestCase):
         # after upgrading: the y field in the root should get converted to x, and
         # the z field in the instances of a should get convert to x.
         c_dict_v0 = {
-            'plugin_versions':
-            plugin_versions_v0,
-            'root_uri':
-            None,
-            'rv_config':
-            None,
-            'type_hint':
-            'c',
-            'a': {
-                'type_hint': 'asub1',
-                'z': 'x',
-                'y': 'y'
-            },
-            'al': [{
-                'type_hint': 'a',
-                'z': 'x'
-            }, {
-                'type_hint': 'asub1',
-                'z': 'x',
-                'y': 'y'
-            }, {
-                'type_hint': 'asub2',
-                'z': 'x',
-                'y': 'y'
-            }],
-            'b': {
-                'type_hint': 'b',
-                'x': 'x'
-            },
-            'bl': [{
-                'type_hint': 'b',
-                'x': 'x'
-            }],
-            'y':
-            'x'
+            'plugin_versions': plugin_versions_v0,
+            'root_uri': None,
+            'rv_config': None,
+            'type_hint': 'c',
+            'a': {'type_hint': 'asub1', 'z': 'x', 'y': 'y'},
+            'al': [
+                {'type_hint': 'a', 'z': 'x'},
+                {'type_hint': 'asub1', 'z': 'x', 'y': 'y'},
+                {'type_hint': 'asub2', 'z': 'x', 'y': 'y'},
+            ],
+            'b': {'type_hint': 'b', 'x': 'x'},
+            'bl': [{'type_hint': 'b', 'x': 'x'}],
+            'y': 'x',
         }
 
         c_dict_v1 = {
-            'plugin_versions':
-            plugin_versions_v0,
-            'root_uri':
-            None,
-            'rv_config':
-            None,
-            'type_hint':
-            'c',
-            'a': {
-                'type_hint': 'asub1',
-                'x': 'x',
-                'y': 'y'
-            },
-            'al': [{
-                'type_hint': 'a',
-                'x': 'x'
-            }, {
-                'type_hint': 'asub1',
-                'x': 'x',
-                'y': 'y'
-            }, {
-                'type_hint': 'asub2',
-                'x': 'x',
-                'y': 'y'
-            }],
-            'b': {
-                'type_hint': 'b',
-                'x': 'x'
-            },
-            'bl': [{
-                'type_hint': 'b',
-                'x': 'x'
-            }],
-            'x':
-            'x'
+            'plugin_versions': plugin_versions_v0,
+            'root_uri': None,
+            'rv_config': None,
+            'type_hint': 'c',
+            'a': {'type_hint': 'asub1', 'x': 'x', 'y': 'y'},
+            'al': [
+                {'type_hint': 'a', 'x': 'x'},
+                {'type_hint': 'asub1', 'x': 'x', 'y': 'y'},
+                {'type_hint': 'asub2', 'x': 'x', 'y': 'y'},
+            ],
+            'b': {'type_hint': 'b', 'x': 'x'},
+            'bl': [{'type_hint': 'b', 'x': 'x'}],
+            'x': 'x',
         }
 
         upgraded_c_dict = upgrade_config(c_dict_v0)
@@ -231,7 +171,10 @@ class TestConfig(unittest.TestCase):
             cfg_deserialized = CConfig2.deserialize(uri)
             self.assertDictEqual(cfg_deserialized.dict(), cfg_dict)
 
-        self.assertRaises(TypeError, lambda: CConfig2.deserialize(0))
+        self.assertRaises(
+            TypeError,
+            lambda: CConfig2.deserialize(0),  # pyright: ignore[reportArgumentType]
+        )
 
 
 if __name__ == '__main__':

@@ -1,15 +1,22 @@
-from typing import TYPE_CHECKING, Any
-import sys
-import os
 import logging
+import os
+import sys
+from typing import TYPE_CHECKING, Any, cast
 
 import click
 
-from rastervision.pipeline import (registry_ as registry, rv_config_ as
-                                   rv_config)
-from rastervision.pipeline.file_system import (file_to_json, get_tmp_dir)
-from rastervision.pipeline.config import (build_config, Config,
-                                          save_pipeline_config)
+from rastervision.pipeline import (
+    registry_ as registry,
+)
+from rastervision.pipeline import (
+    rv_config_ as rv_config,
+)
+from rastervision.pipeline.config import (
+    Config,
+    build_config,
+    save_pipeline_config,
+)
+from rastervision.pipeline.file_system import file_to_json, get_tmp_dir
 from rastervision.pipeline.pipeline_config import PipelineConfig
 
 if TYPE_CHECKING:
@@ -42,9 +49,11 @@ def convert_bool_args(args: dict) -> dict:
     return new_args
 
 
-def get_configs(cfg_module_path: str,
-                runner: str | None = None,
-                args: dict[str, Any] | None = None) -> list[PipelineConfig]:
+def get_configs(
+    cfg_module_path: str,
+    runner: str | None = None,
+    args: dict[str, Any] | None = None,
+) -> list[PipelineConfig]:
     """Get PipelineConfigs from a module.
 
     Calls a get_config(s) function with some arguments from the CLI
@@ -68,23 +77,28 @@ def get_configs(cfg_module_path: str,
 
     for cfg in cfgs:
         if not issubclass(type(cfg), PipelineConfig):
-            raise TypeError('All objects returned by get_configs in '
-                            f'{cfg_module_path} must be PipelineConfigs.')
-    return cfgs
+            raise TypeError(
+                'All objects returned by get_configs in '
+                f'{cfg_module_path} must be PipelineConfigs.'
+            )
+    return cast(list[PipelineConfig], cfgs)
 
 
-def get_configs_from_module(cfg_module_path: str, runner: str,
-                            args: dict[str, Any]) -> list[PipelineConfig]:
+def get_configs_from_module(
+    cfg_module_path: str, runner: str | None, args: dict[str, Any] | None
+) -> list[PipelineConfig]:
     import importlib
     import importlib.util
 
     if cfg_module_path.endswith('.py'):
         # From https://stackoverflow.com/questions/67631/how-to-import-a-module-given-the-full-path  # noqa
-        spec = importlib.util.spec_from_file_location('rastervision.pipeline',
-                                                      cfg_module_path)
-        if spec is None:
+        spec = importlib.util.spec_from_file_location(
+            'rastervision.pipeline', cfg_module_path
+        )
+        if spec is None or spec.loader is None:
             raise ImportError(
-                f'Failed to read module spec from {cfg_module_path}.')
+                f'Failed to read module spec from {cfg_module_path}.'
+            )
         cfg_module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cfg_module)
     else:
@@ -93,10 +107,12 @@ def get_configs_from_module(cfg_module_path: str, runner: str,
     _get_config = getattr(cfg_module, 'get_config', None)
     _get_configs = getattr(cfg_module, 'get_configs', _get_config)
     if _get_configs is None:
-        raise ImportError('There must be a get_config() or get_configs() '
-                          f'function in {cfg_module_path}.')
+        raise ImportError(
+            'There must be a get_config() or get_configs() '
+            f'function in {cfg_module_path}.'
+        )
 
-    cfgs = _get_configs(runner, **args)
+    cfgs = _get_configs(runner, **(args or {}))
     if not isinstance(cfgs, list):
         cfgs = [cfgs]
     return cfgs
@@ -105,9 +121,11 @@ def get_configs_from_module(cfg_module_path: str, runner: str,
 @click.group()
 @click.pass_context
 @click.option(
-    '--profile', '-p', help='Sets the configuration profile name to use.')
+    '--profile', '-p', help='Sets the configuration profile name to use.'
+)
 @click.option(
-    '-v', '--verbose', help='Increment the verbosity level.', count=True)
+    '-v', '--verbose', help='Increment the verbosity level.', count=True
+)
 @click.option('--tmpdir', help='Root of temporary directories to use.')
 def main(ctx: click.Context, profile: str | None, verbose: int, tmpdir: str):
     """The main click command.
@@ -122,12 +140,14 @@ def main(ctx: click.Context, profile: str | None, verbose: int, tmpdir: str):
     rv_config.set_everett_config(profile=profile)
 
 
-def _run_pipeline(cfg: PipelineConfig,
-                  runner: 'Runner',
-                  tmp_dir: str,
-                  splits: int = 1,
-                  commands: list[str] | None = None,
-                  pipeline_run_name: str = 'raster-vision'):
+def _run_pipeline(
+    cfg: PipelineConfig,
+    runner: 'Runner',
+    tmp_dir: str,
+    splits: int = 1,
+    commands: list[str] | None = None,
+    pipeline_run_name: str = 'raster-vision',
+):
     cfg.update()
     cfg.recursive_validate_config()
 
@@ -148,7 +168,8 @@ def _run_pipeline(cfg: PipelineConfig,
         pipeline,
         commands,
         num_splits=splits,
-        pipeline_run_name=pipeline_run_name)
+        pipeline_run_name=pipeline_run_name,
+    )
 
 
 @main.command('run', short_help='Run sequence of commands within pipeline(s).')
@@ -161,18 +182,27 @@ def _run_pipeline(cfg: PipelineConfig,
     type=(str, str),
     multiple=True,
     metavar='KEY VALUE',
-    help='Arguments to pass to get_config function')
+    help='Arguments to pass to get_config function',
+)
 @click.option(
     '--splits',
     '-s',
     default=1,
-    help='Number of splits to run in parallel for splittable commands')
+    help='Number of splits to run in parallel for splittable commands',
+)
 @click.option(
     '--pipeline-run-name',
     default='raster-vision',
-    help='The name for this run of the pipeline.')
-def run(runner: str, cfg_module: str, commands: list[str],
-        arg: list[tuple[str, str]], splits: int, pipeline_run_name: str):
+    help='The name for this run of the pipeline.',
+)
+def run(
+    runner: str,
+    cfg_module: str,
+    commands: list[str],
+    arg: list[tuple[str, str]],
+    splits: int,
+    pipeline_run_name: str,
+):
     """Run COMMANDS within pipelines in CFG_MODULE using RUNNER.
 
     RUNNER: name of the Runner to use
@@ -190,18 +220,21 @@ def run(runner: str, cfg_module: str, commands: list[str],
     args = dict(arg)
     args = convert_bool_args(args)
     cfgs = get_configs(cfg_module, runner, args)
-    runner = registry.get_runner(runner)()
+    runner_obj = registry.get_runner(runner)()
 
     for cfg in cfgs:
-        _run_pipeline(cfg, runner, tmp_dir, splits, commands,
-                      pipeline_run_name)
+        _run_pipeline(
+            cfg, runner_obj, tmp_dir, splits, commands, pipeline_run_name
+        )
 
 
-def _run_command(cfg_json_uri: str,
-                 command: str,
-                 split_ind: int | None = None,
-                 num_splits: int | None = None,
-                 runner: str | None = None):
+def _run_command(
+    cfg_json_uri: str,
+    command: str,
+    split_ind: int | None = None,
+    num_splits: int | None = None,
+    runner: str | None = None,
+):
     """Run a single command using a serialized PipelineConfig.
 
     Args:
@@ -214,22 +247,26 @@ def _run_command(cfg_json_uri: str,
     pipeline_cfg_dict = file_to_json(cfg_json_uri)
     rv_config_dict = pipeline_cfg_dict.get('rv_config')
     rv_config.set_everett_config(
-        profile=rv_config.profile, config_overrides=rv_config_dict)
+        profile=rv_config.profile, config_overrides=rv_config_dict
+    )
 
     tmp_dir_obj = get_tmp_dir()
     tmp_dir = tmp_dir_obj.name
 
-    cfg = build_config(pipeline_cfg_dict)
+    cfg: PipelineConfig = build_config(pipeline_cfg_dict)
     pipeline = cfg.build(tmp_dir)
 
     if num_splits is not None and split_ind is None and runner is not None:
-        runner = registry.get_runner(runner)()
-        split_ind = runner.get_split_ind()
+        runner_obj = registry.get_runner(runner)()
+        split_ind = runner_obj.get_split_ind()
 
     command_fn = getattr(pipeline, command)
 
     if num_splits is not None and num_splits > 1:
-        msg = f'Running {command} command split {split_ind + 1}/{num_splits}...'
+        assert split_ind is not None
+        msg = (
+            f'Running {command} command split {split_ind + 1}/{num_splits}...'
+        )
         click.secho(msg, fg='green', bold=True)
         command_fn(split_ind=split_ind, num_splits=num_splits)
     else:
@@ -239,26 +276,36 @@ def _run_command(cfg_json_uri: str,
 
 
 @main.command(
-    'run_command', short_help='Run an individual command within a pipeline.')
+    'run_command', short_help='Run an individual command within a pipeline.'
+)
 @click.argument('cfg_json_uri')
 @click.argument('command')
 @click.option(
-    '--split-ind', type=int, help='The process index of a split command')
+    '--split-ind', type=int, help='The process index of a split command'
+)
 @click.option(
     '--num-splits',
     type=int,
-    help='The number of processes to use for running splittable commands')
+    help='The number of processes to use for running splittable commands',
+)
 @click.option(
-    '--runner', type=str, help='Name of runner to use', default='inprocess')
-def run_command(cfg_json_uri: str, command: str, split_ind: int | None,
-                num_splits: int | None, runner: str):
+    '--runner', type=str, help='Name of runner to use', default='inprocess'
+)
+def run_command(
+    cfg_json_uri: str,
+    command: str,
+    split_ind: int | None,
+    num_splits: int | None,
+    runner: str,
+):
     """Run a single COMMAND using a serialized PipelineConfig in CFG_JSON_URI."""
     _run_command(
         cfg_json_uri,
         command,
         split_ind=split_ind,
         num_splits=num_splits,
-        runner=runner)
+        runner=runner,
+    )
 
 
 def _main():  # pragma: no cover

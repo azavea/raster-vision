@@ -20,6 +20,19 @@ Everyone who contributes code to Raster Vision will be asked to sign a CLA, whic
    - Emailing the document to contracts@element84.com
    - Mailing a hardcopy to: ``Element 84, 210 N. Lee Street Suite 203 Alexandria, VA 22314, USA``.
 
+Code style
+----------
+
+Raster Vision uses `ruff <https://docs.astral.sh/ruff/>`__ for formatting and linting, and `pyright <https://microsoft.github.io/pyright/>`__ for type checking. Their configuration is in the root ``pyproject.toml``. Both are installed by ``scripts/setup_dev_env``.
+
+- Format the code and sort imports with ``scripts/format_code`` (``ruff check --select I --fix`` and ``ruff format``). Files whose import order matters are marked with ``# isort: skip_file`` (or ``# isort: off``/``# isort: on`` around the relevant imports).
+- Check the code with ``scripts/style_tests``, which runs ``ruff check``, ``ruff format --check`` and ``pyright``. CI runs the same checks.
+
+Tests
+-----
+
+Run the unit tests with ``scripts/unit_tests`` (or ``python -m unittest discover -t . tests``; ``pytest tests`` also works) and the integration tests with ``scripts/integration_tests``. Neither requires the Docker image.
+
 
 .. toctree::
     :maxdepth: 2

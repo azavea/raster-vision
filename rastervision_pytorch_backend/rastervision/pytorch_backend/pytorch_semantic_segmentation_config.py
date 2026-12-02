@@ -1,12 +1,16 @@
 from rastervision.pipeline.config import register_config
 from rastervision.pytorch_backend.pytorch_learner_backend_config import (
-    PyTorchLearnerBackendConfig)
+    PyTorchLearnerBackendConfig,
+)
+from rastervision.pytorch_backend.pytorch_semantic_segmentation import (
+    PyTorchSemanticSegmentation,
+)
 from rastervision.pytorch_learner.learner_config import default_augmentors
 from rastervision.pytorch_learner.semantic_segmentation_learner_config import (
-    SemanticSegmentationModelConfig, SemanticSegmentationLearnerConfig,
-    SemanticSegmentationImageDataConfig)
-from rastervision.pytorch_backend.pytorch_semantic_segmentation import (
-    PyTorchSemanticSegmentation)
+    SemanticSegmentationImageDataConfig,
+    SemanticSegmentationLearnerConfig,
+    SemanticSegmentationModelConfig,
+)
 
 
 def ss_learner_backend_config_upgrader(cfg_dict, version):  # pragma: no cover
@@ -21,11 +25,12 @@ def ss_learner_backend_config_upgrader(cfg_dict, version):  # pragma: no cover
             'base_transform': None,
             'aug_transform': None,
             'plot_options': None,
-            'preview_batch_limit': None
+            'preview_batch_limit': None,
         }
         data_cfg_dict = {
             key: cfg_dict.pop(key, default_val)
-            for key, default_val in fields.items() if key in cfg_dict
+            for key, default_val in fields.items()
+            if key in cfg_dict
         }
         if data_cfg_dict.get('img_sz') is None:
             data_cfg_dict['img_sz'] = 256
@@ -39,7 +44,8 @@ def ss_learner_backend_config_upgrader(cfg_dict, version):  # pragma: no cover
 
 @register_config(
     'pytorch_semantic_segmentation_backend',
-    upgrader=ss_learner_backend_config_upgrader)
+    upgrader=ss_learner_backend_config_upgrader,
+)
 class PyTorchSemanticSegmentationConfig(PyTorchLearnerBackendConfig):
     """Configure a :class:`.PyTorchSemanticSegmentation` backend."""
 
@@ -53,7 +59,8 @@ class PyTorchSemanticSegmentationConfig(PyTorchLearnerBackendConfig):
             output_uri=pipeline.train_uri,
             log_tensorboard=self.log_tensorboard,
             run_tensorboard=self.run_tensorboard,
-            save_all_checkpoints=self.save_all_checkpoints)
+            save_all_checkpoints=self.save_all_checkpoints,
+        )
         learner.update()
         learner.validate_config()
         return learner

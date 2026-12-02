@@ -1,10 +1,11 @@
-from rastervision.core.evaluation import (ClassificationEvaluator,
-                                          ChipClassificationEvaluation)
+from rastervision.core.evaluation import (
+    ChipClassificationEvaluation,
+    ClassificationEvaluator,
+)
 
 
 class ChipClassificationEvaluator(ClassificationEvaluator):
-    """Evaluates predictions for a set of scenes.
-    """
+    """Evaluates predictions for a set of scenes."""
 
     def __init__(self, class_config, output_uri):
         super().__init__(class_config, output_uri)

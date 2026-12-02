@@ -1,19 +1,24 @@
-from typing import TYPE_CHECKING
-from os.path import join
 import uuid
+from os.path import join
+from typing import TYPE_CHECKING, cast
 
-from rastervision.pipeline.file_system import make_dir
-from rastervision.core.data_sample import DataSample
-from rastervision.pytorch_backend.pytorch_learner_backend import (
-    PyTorchLearnerSampleWriter, PyTorchLearnerBackend)
-from rastervision.pytorch_backend.utils import chip_collate_fn_cc
 from rastervision.core.data import ChipClassificationLabels
+from rastervision.core.data_sample import DataSample
+from rastervision.pipeline.file_system import make_dir
+from rastervision.pytorch_backend.pytorch_learner_backend import (
+    PyTorchLearnerBackend,
+    PyTorchLearnerSampleWriter,
+)
+from rastervision.pytorch_backend.utils import chip_collate_fn_cc
 from rastervision.pytorch_learner.utils import predict_scene_cc
 
 if TYPE_CHECKING:
     from rastervision.core.data import DatasetConfig, Scene
     from rastervision.core.rv_pipeline import ChipOptions, PredictOptions
-    from rastervision.pytorch_learner import ClassificationGeoDataConfig
+    from rastervision.pytorch_learner import (
+        ClassificationGeoDataConfig,
+        ClassificationLearner,
+    )
 
 
 class PyTorchChipClassificationSampleWriter(PyTorchLearnerSampleWriter):
@@ -29,8 +34,8 @@ class PyTorchChipClassificationSampleWriter(PyTorchLearnerSampleWriter):
 
     def get_image_path(self, sample: 'DataSample') -> str:
         split = '' if sample.split is None else sample.split
-        class_id = sample.label
-        class_name = self.class_config.get_name(class_id)
+        assert sample.label is not None
+        class_name = self.class_config.get_name(sample.label)
         img_dir = join(self.sample_dir, split, class_name)
         make_dir(img_dir)
 
@@ -45,28 +50,37 @@ class PyTorchChipClassificationSampleWriter(PyTorchLearnerSampleWriter):
 
 class PyTorchChipClassification(PyTorchLearnerBackend):
     def get_sample_writer(self):
+        assert self.pipeline_cfg.chip_uri is not None
         output_uri = join(self.pipeline_cfg.chip_uri, f'{uuid.uuid4()}.zip')
         return PyTorchChipClassificationSampleWriter(
-            output_uri, self.pipeline_cfg.dataset.class_config, self.tmp_dir)
+            output_uri, self.pipeline_cfg.dataset.class_config, self.tmp_dir
+        )
 
-    def chip_dataset(self,
-                     dataset: 'DatasetConfig',
-                     chip_options: 'ChipOptions',
-                     dataloader_kw: dict = {}) -> None:
+    def chip_dataset(
+        self,
+        dataset: 'DatasetConfig',
+        chip_options: 'ChipOptions',
+        dataloader_kw: dict = {},
+    ) -> None:
         dataloader_kw = dict(**dataloader_kw, collate_fn=chip_collate_fn_cc)
         return super().chip_dataset(dataset, chip_options, dataloader_kw)
 
-    def predict_scene(self, scene: 'Scene', predict_options: 'PredictOptions'
-                      ) -> 'ChipClassificationLabels':
+    def predict_scene(
+        self, scene: 'Scene', predict_options: 'PredictOptions'
+    ) -> 'ChipClassificationLabels':
         if self.learner is None:
             self.load_model()
-        labels = predict_scene_cc(self.learner, scene, predict_options)
+        assert self.learner is not None
+        learner = cast('ClassificationLearner', self.learner)
+        labels = predict_scene_cc(learner, scene, predict_options)
         return labels
 
     def _make_chip_data_config(
-            self, dataset: 'DatasetConfig',
-            chip_options: 'ChipOptions') -> 'ClassificationGeoDataConfig':
-        from rastervision.pytorch_learner import (ClassificationGeoDataConfig)
+        self, dataset: 'DatasetConfig', chip_options: 'ChipOptions'
+    ) -> 'ClassificationGeoDataConfig':
+        from rastervision.pytorch_learner import ClassificationGeoDataConfig
+
         data_config = ClassificationGeoDataConfig(
-            scene_dataset=dataset, sampling=chip_options.sampling)
+            scene_dataset=dataset, sampling=chip_options.sampling
+        )
         return data_config

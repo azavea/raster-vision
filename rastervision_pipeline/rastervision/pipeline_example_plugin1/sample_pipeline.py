@@ -1,9 +1,9 @@
 from os.path import join
 
-from rastervision.pipeline.pipeline import Pipeline
-from rastervision.pipeline.file_system import str_to_file, file_to_str
-from rastervision.pipeline.pipeline_config import PipelineConfig
 from rastervision.pipeline.config import register_config
+from rastervision.pipeline.file_system import file_to_str, str_to_file
+from rastervision.pipeline.pipeline import Pipeline
+from rastervision.pipeline.pipeline_config import PipelineConfig
 from rastervision.pipeline.utils import split_into_groups
 
 
@@ -25,6 +25,8 @@ class SamplePipelineConfig(PipelineConfig):
         # The update method is used to set default values as a function of
         # other values.
         if self.message_uris is None:
+            if self.root_uri is None:
+                raise ValueError('root_uri must be set.')
             self.message_uris = [
                 join(self.root_uri, '{}.txt'.format(name))
                 for name in self.names
@@ -32,6 +34,8 @@ class SamplePipelineConfig(PipelineConfig):
 
 
 class SamplePipeline(Pipeline):
+    config: SamplePipelineConfig
+
     # The order in which commands run. Each command correspond to a method.
     commands: list[str] = ['save_messages', 'print_messages']
 
@@ -48,8 +52,10 @@ class SamplePipeline(Pipeline):
         # The num_splits is the number of parallel jobs to use and
         # split_ind tracks the index of the parallel job. In this case
         # we are splitting on the names/message_uris.
+        assert self.config.message_uris is not None
         split_groups = split_into_groups(
-            list(zip(self.config.names, self.config.message_uris)), num_splits)
+            list(zip(self.config.names, self.config.message_uris)), num_splits
+        )
         split_group = split_groups[split_ind]
 
         for name, message_uri in split_group:
@@ -62,6 +68,7 @@ class SamplePipeline(Pipeline):
 
     def print_messages(self):
         # Read all the message files and print them.
+        assert self.config.message_uris is not None
         for message_uri in self.config.message_uris:
             message = file_to_str(message_uri)
             print(message)

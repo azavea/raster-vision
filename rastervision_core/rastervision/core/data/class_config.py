@@ -1,8 +1,9 @@
 from typing import TYPE_CHECKING
 
-from rastervision.pipeline.config import (Config, register_config, ConfigError,
-                                          Field, model_validator)
+from pydantic import Field, model_validator
+
 from rastervision.core.data.utils import color_to_triple, normalize_color
+from rastervision.pipeline.config import Config, ConfigError, register_config
 
 if TYPE_CHECKING:
     from typing import Self
@@ -18,22 +19,26 @@ class ClassConfig(Config):
     names: list[str] = Field(
         ...,
         description='Names of classes. The i-th class in this list will have '
-        'class ID = i.')
+        'class ID = i.',
+    )
     colors: list[str | tuple] | None = Field(
-        None,
-        description=
-        ('Colors used to visualize classes. Can be color strings accepted by '
-         'matplotlib or RGB tuples. If None, a random color will be auto-generated '
-         'for each class.'))
+        default=None,
+        description=(
+            'Colors used to visualize classes. Can be color strings accepted by '
+            'matplotlib or RGB tuples. If None, a random color will be auto-generated '
+            'for each class.'
+        ),
+    )
     null_class: str | None = Field(
-        None,
+        default=None,
         description='Optional name of class in `names` to use as the null '
         'class. This is used in semantic segmentation to represent the label '
         'for imagery pixels that are NODATA or that are missing a label. '
         f'If None and the class names include "{DEFAULT_NULL_CLASS_NAME}", '
         'it will automatically be used as the null class. If None, and this '
         'Config is part of a SemanticSegmentationConfig, a null class will be '
-        'added automatically.')
+        'added automatically.',
+    )
 
     @model_validator(mode='after')
     def validate_colors(self) -> 'Self':
@@ -43,10 +48,12 @@ class ClassConfig(Config):
         if colors is None:
             self.colors = [color_to_triple() for _ in names]
         elif len(names) != len(colors):
-            raise ConfigError(f'len(class_names) ({len(names)}) != '
-                              f'len(class_colors) ({len(colors)})\n'
-                              f'class_names: {names}\n'
-                              f'class_colors: {colors}')
+            raise ConfigError(
+                f'len(class_names) ({len(names)}) != '
+                f'len(class_colors) ({len(colors)})\n'
+                f'class_names: {names}\n'
+                f'class_colors: {colors}'
+            )
         return self
 
     @model_validator(mode='after')
@@ -61,16 +68,18 @@ class ClassConfig(Config):
             if null_class not in names:
                 raise ConfigError(
                     f'The null_class, "{null_class}", must be in list of '
-                    'class names.')
+                    'class names.'
+                )
 
             # edge case
-            default_null_class_in_names = (DEFAULT_NULL_CLASS_NAME in names)
-            null_class_neq_default = (null_class != DEFAULT_NULL_CLASS_NAME)
+            default_null_class_in_names = DEFAULT_NULL_CLASS_NAME in names
+            null_class_neq_default = null_class != DEFAULT_NULL_CLASS_NAME
             if default_null_class_in_names and null_class_neq_default:
                 raise ConfigError(
                     f'"{DEFAULT_NULL_CLASS_NAME}" is in names but the '
                     'specified null_class is something else '
-                    f'("{null_class}").')
+                    f'("{null_class}").'
+                )
         return self
 
     def get_class_id(self, name: str) -> int:
@@ -86,7 +95,9 @@ class ClassConfig(Config):
         return self.get_class_id(self.null_class)
 
     def get_color_to_class_id(self) -> dict[str | tuple[int, int, int], int]:
-        return dict([(self.colors[i], i) for i in range(len(self.colors))])
+        colors = self.colors
+        assert colors is not None
+        return dict([(colors[i], i) for i in range(len(colors))])
 
     def ensure_null_class(self) -> None:
         """Add a null class if one isn't set. This method is idempotent."""
@@ -109,15 +120,16 @@ class ClassConfig(Config):
 
         # use random color if default color is already taken
         null_class_color_triple = color_to_triple(null_class_color)
+        colors = self.colors
+        assert colors is not None
         all_color_triples = [
-            color_to_triple(c) if isinstance(c, str) else c
-            for c in self.colors
+            color_to_triple(c) if isinstance(c, str) else c for c in colors
         ]
         if null_class_color_triple in all_color_triples:
             null_class_color = color_to_triple()
 
         self.names.append(null_class_name)
-        self.colors.append(null_class_color)
+        colors.append(null_class_color)
         self.null_class = null_class_name
 
     def __len__(self) -> int:
@@ -126,5 +138,7 @@ class ClassConfig(Config):
     @property
     def color_triples(self) -> list[tuple[float, float, float]]:
         """Class colors in a normalized form."""
-        color_triples = [normalize_color(c) for c in self.colors]
+        colors = self.colors
+        assert colors is not None
+        color_triples = [normalize_color(c) for c in colors]
         return color_triples

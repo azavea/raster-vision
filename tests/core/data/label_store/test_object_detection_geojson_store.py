@@ -1,12 +1,14 @@
+import unittest
 from collections.abc import Callable
 from os.path import join
-import unittest
 
-from rastervision.pipeline.file_system.utils import get_tmp_dir, file_exists
-from rastervision.core.data import (ClassConfig, IdentityCRSTransformer,
-                                    ObjectDetectionGeoJSONStore,
-                                    ObjectDetectionGeoJSONStoreConfig)
-
+from rastervision.core.data import (
+    ClassConfig,
+    IdentityCRSTransformer,
+    ObjectDetectionGeoJSONStore,
+    ObjectDetectionGeoJSONStoreConfig,
+)
+from rastervision.pipeline.file_system.utils import file_exists, get_tmp_dir
 from tests import data_file_path
 
 
@@ -17,7 +19,8 @@ class TestObjectDetectionGeoJSONStoreConfig(unittest.TestCase):
         crs_transformer = IdentityCRSTransformer()
         cfg = ObjectDetectionGeoJSONStoreConfig(uri=uri)
         ls = cfg.build(
-            class_config=class_config, crs_transformer=crs_transformer)
+            class_config=class_config, crs_transformer=crs_transformer
+        )
         self.assertIsInstance(ls, ObjectDetectionGeoJSONStore)
 
 

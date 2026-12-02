@@ -1,49 +1,63 @@
-from typing import (TYPE_CHECKING, Any, Iterator, Literal)
-from abc import ABC, abstractmethod
-from collections.abc import Callable
-from os.path import join, isfile, basename, isdir
-import warnings
-from time import perf_counter
 import datetime
-import shutil
-import logging
-from subprocess import Popen
-import numbers
-from pprint import pformat
 import gc
+import logging
+import numbers
+import shutil
+import warnings
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Sized
+from os.path import basename, isdir, isfile, join
+from pprint import pformat
+from subprocess import Popen
+from time import perf_counter
+from typing import TYPE_CHECKING, Any, Iterator, Literal, cast
 
 import numpy as np
+import torch
+import torch.distributed as dist
+import torch.nn as nn
+from torch import Tensor
+from torch.multiprocessing.spawn import start_processes
+from torch.nn.parallel import DistributedDataParallel as DDP
+from torch.utils.data import DataLoader, DistributedSampler
+from torch.utils.tensorboard.writer import SummaryWriter
 from tqdm.auto import tqdm
 
-import torch
-from torch import Tensor
-import torch.nn as nn
-from torch.utils.tensorboard import SummaryWriter
-from torch.utils.data import DataLoader, DistributedSampler
-from torch.nn.parallel import DistributedDataParallel as DDP
-import torch.distributed as dist
-import torch.multiprocessing as mp
-
 from rastervision.pipeline import rv_config_ as rv_config
-from rastervision.pipeline.utils import get_env_var
-from rastervision.pipeline.file_system import (
-    sync_to_dir, json_to_file, make_dir, zipdir, download_if_needed,
-    download_or_copy, sync_from_dir, get_local_path, unzip, is_local,
-    get_tmp_dir)
-from rastervision.pipeline.file_system.utils import file_exists
-from rastervision.pipeline.utils import terminate_at_exit
 from rastervision.pipeline.config import build_config
-from rastervision.pytorch_learner.utils import (
-    aggregate_metrics, DDPContextManager, get_hubconf_dir_from_cfg,
-    get_learner_config_from_bundle_dir, log_metrics_to_csv, log_system_details,
-    ONNXRuntimeAdapter)
+from rastervision.pipeline.file_system import (
+    download_if_needed,
+    download_or_copy,
+    get_local_path,
+    get_tmp_dir,
+    is_local,
+    json_to_file,
+    make_dir,
+    sync_from_dir,
+    sync_to_dir,
+    unzip,
+    zipdir,
+)
+from rastervision.pipeline.file_system.utils import file_exists
+from rastervision.pipeline.utils import get_env_var, terminate_at_exit
 from rastervision.pytorch_learner.dataset.visualizer import Visualizer
+from rastervision.pytorch_learner.utils import (
+    DDPContextManager,
+    ONNXRuntimeAdapter,
+    aggregate_metrics,
+    get_hubconf_dir_from_cfg,
+    get_learner_config_from_bundle_dir,
+    log_metrics_to_csv,
+    log_system_details,
+)
 
 if TYPE_CHECKING:
     from typing import Self
+
     from torch.optim import Optimizer
-    from torch.optim.lr_scheduler import _LRScheduler
+    from torch.optim.lr_scheduler import LRScheduler
     from torch.utils.data import Dataset, Sampler
+
     from rastervision.pytorch_learner import LearnerConfig
 
 warnings.filterwarnings('ignore')
@@ -56,7 +70,7 @@ BUNDLE_MODEL_ONNX_FILENAME = 'model.onnx'
 
 log = logging.getLogger(__name__)
 
-MetricDict = dict[str, float]
+MetricDict = dict[str, float | str]
 
 
 class Learner(ABC):
@@ -88,22 +102,24 @@ class Learner(ABC):
 
     """
 
-    def __init__(self,
-                 cfg: 'LearnerConfig',
-                 output_dir: str | None = None,
-                 train_ds: 'Dataset | None' = None,
-                 valid_ds: 'Dataset | None' = None,
-                 test_ds: 'Dataset | None' = None,
-                 model: nn.Module | None = None,
-                 loss: Callable[..., Tensor] | None = None,
-                 optimizer: 'Optimizer | None' = None,
-                 epoch_scheduler: '_LRScheduler | None' = None,
-                 step_scheduler: '_LRScheduler | None' = None,
-                 tmp_dir: str | None = None,
-                 model_weights_path: str | None = None,
-                 model_def_path: str | None = None,
-                 loss_def_path: str | None = None,
-                 training: bool = True):
+    def __init__(
+        self,
+        cfg: 'LearnerConfig',
+        output_dir: str | None = None,
+        train_ds: 'Dataset | None' = None,
+        valid_ds: 'Dataset | None' = None,
+        test_ds: 'Dataset | None' = None,
+        model: nn.Module | None = None,
+        loss: Callable[..., Tensor] | None = None,
+        optimizer: 'Optimizer | None' = None,
+        epoch_scheduler: 'LRScheduler | None' = None,
+        step_scheduler: 'LRScheduler | None' = None,
+        tmp_dir: str | None = None,
+        model_weights_path: str | None = None,
+        model_def_path: str | None = None,
+        loss_def_path: str | None = None,
+        training: bool = True,
+    ):
         """Constructor.
 
         Args:
@@ -148,14 +164,17 @@ class Learner(ABC):
         """
         self.cfg = cfg
         self.training = training
-        self._onnx_mode = (model_weights_path is not None
-                           and model_weights_path.lower().endswith('.onnx'))
+        self._onnx_mode = (
+            model_weights_path is not None
+            and model_weights_path.lower().endswith('.onnx')
+        )
         if self.onnx_mode and self.training:
             raise ValueError('Training mode is not supported for ONNX models.')
         if model is None and cfg.model is None and not self.onnx_mode:
             raise ValueError(
                 'cfg.model can only be None if a custom model is specified '
-                'or if model_weights_path is an .onnx file.')
+                'or if model_weights_path is an .onnx file.'
+            )
 
         if tmp_dir is None:
             self._tmp_dir = get_tmp_dir()
@@ -166,19 +185,19 @@ class Learner(ABC):
         self.valid_ds = valid_ds
         self.test_ds = test_ds
 
-        self.train_dl = None
-        self.valid_dl = None
-        self.test_dl = None
+        self.train_dl: DataLoader | None = None
+        self.valid_dl: DataLoader | None = None
+        self.test_dl: DataLoader | None = None
 
-        self.model = model
+        self.model: nn.Module | None = model
         self.loss = loss
         self.opt = optimizer
         self.epoch_scheduler = epoch_scheduler
         self.step_scheduler = step_scheduler
 
-        self.tb_process = None
-        self.tb_writer = None
-        self.tb_log_dir = None
+        self.tb_process: Popen | None = None
+        self.tb_writer: SummaryWriter | None = None
+        self.tb_log_dir: str | None = None
 
         self.setup_ddp_params()
 
@@ -197,34 +216,39 @@ class Learner(ABC):
         # ---------------------------
         # Set URIs
         # ---------------------------
-        self.output_dir = None
-        self.output_dir_local = None
-        self.model_bundle_uri = None
-        self.modules_dir = None
-        self.checkpoints_dir_local = None
+        self.output_dir: str | None = None
+        self.output_dir_local: str | None = None
+        self.model_bundle_uri: str | None = None
+        self.modules_dir: str | None = None
+        self.checkpoints_dir_local: str | None = None
 
         if self.training:
             if output_dir is None and cfg.output_uri is None:
-                raise ValueError('output_dir or LearnerConfig.output_uri must '
-                                 'be specified in training mode.')
+                raise ValueError(
+                    'output_dir or LearnerConfig.output_uri must '
+                    'be specified in training mode.'
+                )
             if output_dir is not None and cfg.output_uri is not None:
                 log.warning(
                     'Both output_dir and LearnerConfig.output_uri specified. '
-                    'LearnerConfig.output_uri will be ignored.')
+                    'LearnerConfig.output_uri will be ignored.'
+                )
             if output_dir is None:
                 assert cfg.output_uri is not None
                 self.output_dir = cfg.output_uri
                 self.model_bundle_uri = cfg.get_model_bundle_uri()
             else:
                 self.output_dir = output_dir
-                self.model_bundle_uri = join(self.output_dir,
-                                             'model-bundle.zip')
+                self.model_bundle_uri = join(
+                    self.output_dir, 'model-bundle.zip'
+                )
             if is_local(self.output_dir):
                 self.output_dir_local = self.output_dir
                 make_dir(self.output_dir_local)
             else:
-                self.output_dir_local = get_local_path(self.output_dir,
-                                                       tmp_dir)
+                self.output_dir_local = get_local_path(
+                    self.output_dir, tmp_dir
+                )
                 make_dir(self.output_dir_local, force_empty=True)
                 if self.training:
                     self.sync_from_cloud()
@@ -232,8 +256,9 @@ class Learner(ABC):
                 log.info(f'Remote output dir: {self.output_dir}')
 
             self.modules_dir = join(self.output_dir, MODULES_DIRNAME)
-            self.checkpoints_dir_local = join(self.output_dir_local,
-                                              CHECKPOINTS_DIRNAME)
+            self.checkpoints_dir_local = join(
+                self.output_dir_local, CHECKPOINTS_DIRNAME
+            )
             make_dir(self.checkpoints_dir_local)
 
         # ---------------------------
@@ -244,7 +269,8 @@ class Learner(ABC):
         if not self.distributed:
             self.setup_model(
                 model_weights_path=model_weights_path,
-                model_def_path=model_def_path)
+                model_def_path=model_def_path,
+            )
 
         if self.training:
             self.setup_training(loss_def_path=loss_def_path)
@@ -252,21 +278,30 @@ class Learner(ABC):
                 self.model.train()
         else:
             if not self.onnx_mode:
+                assert self.model is not None
                 self.model.eval()
 
+        class_names = cfg.data.class_names
+        assert class_names is not None
+        plot_options = cfg.data.plot_options
+        assert plot_options is not None
         self.visualizer = self.get_visualizer_class()(
-            cfg.data.class_names, cfg.data.class_colors,
-            cfg.data.plot_options.transform,
-            cfg.data.plot_options.channel_display_groups)
+            class_names,
+            cfg.data.class_colors,
+            plot_options.transform,
+            plot_options.channel_display_groups,
+        )
 
     @classmethod
-    def from_model_bundle(cls: type,
-                          model_bundle_uri: str,
-                          tmp_dir: str | None = None,
-                          cfg: 'LearnerConfig | None' = None,
-                          training: bool = False,
-                          use_onnx_model: bool | None = None,
-                          **kwargs) -> 'Self':
+    def from_model_bundle(
+        cls,
+        model_bundle_uri: str,
+        tmp_dir: str | None = None,
+        cfg: 'LearnerConfig | None' = None,
+        training: bool = False,
+        use_onnx_model: bool | None = None,
+        **kwargs,
+    ) -> 'Self':
         """Create a Learner from a model bundle.
 
         .. note::
@@ -322,10 +357,13 @@ class Learner(ABC):
         if ext_cfg is not None:
             model_def_path = get_hubconf_dir_from_cfg(ext_cfg, parent=hub_dir)
             log.info(
-                f'Using model definition found in bundle: {model_def_path}')
+                f'Using model definition found in bundle: {model_def_path}'
+            )
 
         # retrieve existing loss function definition, if available
-        ext_cfg = cfg.solver.external_loss_def
+        ext_cfg = (
+            cfg.solver.external_loss_def if cfg.solver is not None else None
+        )
         if ext_cfg is not None and training:
             loss_def_path = get_hubconf_dir_from_cfg(ext_cfg, parent=hub_dir)
             log.info(f'Using loss definition found in bundle: {loss_def_path}')
@@ -340,13 +378,15 @@ class Learner(ABC):
                 if not file_exists(tf['lambda_transforms_path']):
                     raise FileNotFoundError(
                         f'Custom transform definition file {tf_bundle_path} '
-                        'was not found inside the bundle.')
+                        'was not found inside the bundle.'
+                    )
             # config has been altered, so re-validate
-            cfg = build_config(cfg.dict())
+            cfg = cast('LearnerConfig', build_config(cfg.dict()))
 
         if use_onnx_model is None:
             use_onnx_model = rv_config.get_namespace_option(
-                'rastervision', 'USE_ONNX', as_bool=True)
+                'rastervision', 'USE_ONNX', as_bool=True
+            )
         onnx_mode = False
         if not training and use_onnx_model:
             onnx_path = join(model_bundle_dir, 'model.onnx')
@@ -358,21 +398,29 @@ class Learner(ABC):
             if cfg.model is None and kwargs.get('model') is None:
                 raise ValueError(
                     'Model definition is not saved in the model-bundle. '
-                    'Please specify the model explicitly.')
-            model_weights_path = join(model_bundle_dir,
-                                      BUNDLE_MODEL_WEIGHTS_FILENAME)
+                    'Please specify the model explicitly.'
+                )
+            model_weights_path = join(
+                model_bundle_dir, BUNDLE_MODEL_WEIGHTS_FILENAME
+            )
 
         if cls == Learner:
             if len(kwargs) > 0:
-                raise ValueError('kwargs are only supported if calling '
-                                 '.from_model_bundle() on a Learner subclass '
-                                 '-- not Learner itself.')
-            learner: cls = cfg.build(
-                tmp_dir=tmp_dir,
-                model_weights_path=model_weights_path,
-                model_def_path=model_def_path,
-                loss_def_path=loss_def_path,
-                training=training)
+                raise ValueError(
+                    'kwargs are only supported if calling '
+                    '.from_model_bundle() on a Learner subclass '
+                    '-- not Learner itself.'
+                )
+            learner = cast(
+                'Self',
+                cfg.build(
+                    tmp_dir=tmp_dir,
+                    model_weights_path=model_weights_path,
+                    model_def_path=model_def_path,
+                    loss_def_path=loss_def_path,
+                    training=training,
+                ),
+            )
         else:
             learner = cls(
                 cfg=cfg,
@@ -381,7 +429,8 @@ class Learner(ABC):
                 model_def_path=model_def_path,
                 loss_def_path=loss_def_path,
                 training=training,
-                **kwargs)
+                **kwargs,
+            )
         return learner
 
     def main(self):
@@ -430,45 +479,58 @@ class Learner(ABC):
             log.info('Training already completed. Skipping.')
             return
 
-        if (start_epoch > 0 and start_epoch < end_epoch):
+        if start_epoch > 0 and start_epoch < end_epoch:
             log.info('Resuming training from epoch %d', start_epoch)
 
         if self.is_ddp_process:  # pragma: no cover
-            self._run_train_distributed(self.ddp_rank, self.ddp_world_size,
-                                        start_epoch, end_epoch)
+            assert (
+                self.ddp_rank is not None and self.ddp_world_size is not None
+            )
+            self._run_train_distributed(
+                self.ddp_rank, self.ddp_world_size, start_epoch, end_epoch
+            )
         elif self.distributed:  # pragma: no cover
+            assert self.ddp_world_size is not None
             log.info('Spawning %d DDP processes', self.ddp_world_size)
-            mp.start_processes(
+            start_processes(
                 self._run_train_distributed,
                 args=(self.ddp_world_size, start_epoch, end_epoch),
                 nprocs=self.ddp_world_size,
                 join=True,
-                start_method=self.ddp_start_method)
+                start_method=self.ddp_start_method,
+            )
         else:
             self._train(start_epoch, end_epoch)
 
     def _train(self, start_epoch: int, end_epoch: int):  # pragma: no cover
         """Training loop."""
+        assert self.opt is not None
+        assert self.valid_dl is not None
         self.on_train_start()
         for epoch in range(start_epoch, end_epoch):
             log.info(f'epoch: {epoch}')
 
             train_metrics = self.train_epoch(
-                optimizer=self.opt, step_scheduler=self.step_scheduler)
+                optimizer=self.opt, step_scheduler=self.step_scheduler
+            )
 
             if self.epoch_scheduler:
                 self.epoch_scheduler.step()
 
             valid_metrics = self.validate_epoch(self.valid_dl)
 
-            metrics = dict(epoch=epoch, **train_metrics, **valid_metrics)
+            metrics: MetricDict = dict(
+                epoch=epoch, **train_metrics, **valid_metrics
+            )
             log.info(f'metrics:\n{pformat(metrics, sort_dicts=False)}')
 
             self.on_epoch_end(epoch, metrics)
 
-    def _train_distributed(self, start_epoch: int,
-                           end_epoch: int):  # pragma: no cover
+    def _train_distributed(
+        self, start_epoch: int, end_epoch: int
+    ):  # pragma: no cover
         """Distributed training loop."""
+        assert self.opt is not None
         if self.is_ddp_master:
             self.on_train_start()
 
@@ -477,17 +539,20 @@ class Learner(ABC):
         for epoch in range(start_epoch, end_epoch):
             log.info(f'epoch: {epoch}')
 
-            train_dl.sampler.set_epoch(epoch)
+            cast(DistributedSampler, train_dl.sampler).set_epoch(epoch)
 
             train_metrics = self.train_epoch(
                 optimizer=self.opt,
                 step_scheduler=self.step_scheduler,
-                dataloader=train_dl)
+                dataloader=train_dl,
+            )
 
             valid_metrics = self.validate_epoch(val_dl)
 
             if self.is_ddp_master:
-                metrics = dict(epoch=epoch, **train_metrics, **valid_metrics)
+                metrics: MetricDict = dict(
+                    epoch=epoch, **train_metrics, **valid_metrics
+                )
                 log.info(f'metrics:\n{pformat(metrics, sort_dicts=False)}')
                 self.on_epoch_end(epoch, metrics)
 
@@ -496,32 +561,37 @@ class Learner(ABC):
 
             dist.barrier()
 
-    def _run_train_distributed(self, rank: int, world_size: int,
-                               *args):  # pragma: no cover
+    def _run_train_distributed(
+        self, rank: int, world_size: int, *args
+    ):  # pragma: no cover
         """Method executed by each DDP worker."""
         with self.ddp(rank, world_size):
             self.setup_model(
                 model_weights_path=self.init_model_weights_path,
-                model_def_path=self.init_model_def_path)
+                model_def_path=self.init_model_def_path,
+            )
             self.setup_training(self.init_loss_def_path)
             self._train_distributed(*args)
 
     def train_epoch(
-            self,
-            optimizer: 'Optimizer',
-            dataloader: DataLoader | None = None,
-            step_scheduler: '_LRScheduler | None' = None) -> MetricDict:
+        self,
+        optimizer: 'Optimizer',
+        dataloader: DataLoader | None = None,
+        step_scheduler: 'LRScheduler | None' = None,
+    ) -> MetricDict:
         """Train for a single epoch."""
+        assert self.model is not None
         self.model.train()
         if dataloader is None:
             dataloader = self.train_dl
+        assert dataloader is not None
         start = perf_counter()
         outputs = []
         if self.ddp_rank is not None:
             desc = f'Training (GPU={self.ddp_rank})'
         else:
             desc = 'Training'
-        with tqdm(self.train_dl, desc=desc) as bar:
+        with tqdm(dataloader, desc=desc) as bar:
             for batch_ind, (x, y) in enumerate(bar):
                 x = self.to_device(x, self.device)
                 y = self.to_device(y, self.device)
@@ -545,7 +615,7 @@ class Learner(ABC):
         return metrics
 
     @abstractmethod
-    def train_step(self, batch: Any, batch_ind: int) -> MetricDict:
+    def train_step(self, batch: Any, batch_ind: int) -> dict[str, Tensor]:
         """Compute loss for a single training batch.
 
         Args:
@@ -561,14 +631,15 @@ class Learner(ABC):
         self.log_data_stats()
         self.plot_dataloaders(self.cfg.data.preview_batch_limit)
 
-    def train_end(self,
-                  outputs: list[dict[str, float | Tensor]]) -> MetricDict:
+    def train_end(
+        self, outputs: list[dict[str, float | Tensor]]
+    ) -> MetricDict:
         """Aggregate the output of train_step at the end of the epoch.
 
         Args:
             outputs: a list of outputs of train_step
         """
-        metrics = aggregate_metrics(outputs)
+        metrics: MetricDict = dict(aggregate_metrics(outputs))
         if self.is_ddp_process:
             metrics = self.reduce_distributed_metrics(metrics)
         return metrics
@@ -576,21 +647,28 @@ class Learner(ABC):
     def validate(self, split: Literal['train', 'valid', 'test'] = 'valid'):
         """Evaluate model on a particular data split."""
         if self.is_ddp_process:  # pragma: no cover
-            self._run_validate_distributed(self.ddp_rank, self.ddp_world_size,
-                                           split)
+            assert (
+                self.ddp_rank is not None and self.ddp_world_size is not None
+            )
+            self._run_validate_distributed(
+                self.ddp_rank, self.ddp_world_size, split
+            )
         elif self.distributed:  # pragma: no cover
+            assert self.ddp_world_size is not None
             log.info('Spawning DDP processes')
-            mp.start_processes(
+            start_processes(
                 self._run_validate_distributed,
                 args=(self.ddp_world_size, split),
                 nprocs=self.ddp_world_size,
                 join=True,
-                start_method=self.ddp_start_method)
+                start_method=self.ddp_start_method,
+            )
         else:
             self._validate(split)
 
-    def _validate(self, split: Literal['train', 'valid', 'test'] = 'valid'
-                  ):  # pragma: no cover
+    def _validate(
+        self, split: Literal['train', 'valid', 'test'] = 'valid'
+    ):  # pragma: no cover
         """Evaluate model on a particular data split.
 
         Gets validation metrics and saves them along with prediction plots.
@@ -603,27 +681,33 @@ class Learner(ABC):
         if dl is None:
             self.setup_data()
         dl = self.get_dataloader(split)
+        assert dl is not None
         metrics = self.validate_epoch(dl)
         if self.is_ddp_process and not self.is_ddp_master:
             return
         log.info(f'metrics: {metrics}')
-        json_to_file(metrics,
-                     join(self.output_dir_local, f'{split}_metrics.json'))
+        assert self.output_dir_local is not None
+        json_to_file(
+            metrics, join(self.output_dir_local, f'{split}_metrics.json')
+        )
         self.plot_predictions(split, self.cfg.data.preview_batch_limit)
 
-    def _run_validate_distributed(self, rank: int, world_size: int,
-                                  *args):  # pragma: no cover
+    def _run_validate_distributed(
+        self, rank: int, world_size: int, *args
+    ):  # pragma: no cover
         """Method executed by each DDP worker."""
         with self.ddp(rank, world_size):
             self.setup_model(
                 model_weights_path=self.init_model_weights_path,
-                model_def_path=self.init_model_def_path)
+                model_def_path=self.init_model_def_path,
+            )
             self.setup_training(self.init_loss_def_path)
             self._validate(*args)
 
     def validate_epoch(self, dl: DataLoader) -> MetricDict:
         """Validate for a single epoch."""
         start = perf_counter()
+        assert self.model is not None
         self.model.eval()
         outputs = []
         if self.ddp_rank is not None:
@@ -657,14 +741,15 @@ class Learner(ABC):
             dict with metric names mapped to metric values
         """
 
-    def validate_end(self,
-                     outputs: list[dict[str, float | Tensor]]) -> MetricDict:
+    def validate_end(
+        self, outputs: list[dict[str, float | Tensor]]
+    ) -> MetricDict:
         """Aggregate the output of validate_step at the end of the epoch.
 
         Args:
             outputs: a list of outputs of validate_step
         """
-        metrics = aggregate_metrics(outputs)
+        metrics: MetricDict = dict(aggregate_metrics(outputs))
         if self.is_ddp_process:
             metrics = self.reduce_distributed_metrics(metrics)
         return metrics
@@ -677,18 +762,21 @@ class Learner(ABC):
         log_metrics_to_csv(self.log_path, metrics)
 
         if self.cfg.log_tensorboard:
+            assert self.tb_writer is not None
             for key, val in metrics.items():
                 if isinstance(val, numbers.Number):
                     self.tb_writer.add_scalar(key, val, curr_epoch)
             self.tb_writer.flush()
 
         if self.cfg.save_all_checkpoints and curr_epoch > 0:
+            assert self.checkpoints_dir_local is not None
             checkpoint_name = f'model-ckpt-epoch-{curr_epoch - 1}.pth'
             checkpoint_path = join(self.checkpoints_dir_local, checkpoint_name)
             shutil.move(self.last_model_weights_path, checkpoint_path)
 
         self.save_weights(self.last_model_weights_path)
 
+        assert self.cfg.solver is not None
         if (curr_epoch + 1) % self.cfg.solver.sync_interval == 0:
             self.sync_to_cloud()
 
@@ -709,6 +797,7 @@ class Learner(ABC):
         """
         x = self.to_batch(x).float()
         x = self.to_device(x, self.device)
+        assert self.model is not None
         with torch.inference_mode():
             out = self.model(x)
             if not raw_out:
@@ -718,21 +807,23 @@ class Learner(ABC):
 
     def predict_onnx(self, x: Tensor, raw_out: bool = False) -> Tensor:
         """Alternative to predict() for ONNX inference."""
+        assert self.model is not None
         out = self.model(x)
         if not raw_out:
             out = self.prob_to_pred(self.post_forward(out))
         return out
 
-    def predict_dataset(self,
-                        dataset: 'Dataset',
-                        return_format: Literal['xyz', 'yz', 'z'] = 'z',
-                        raw_out: bool = True,
-                        numpy_out: bool = False,
-                        predict_kw: dict = {},
-                        dataloader_kw: dict = {},
-                        progress_bar: bool = True,
-                        progress_bar_kw: dict = {}
-                        ) -> Iterator[Any] | Iterator[tuple[Any, ...]]:
+    def predict_dataset(
+        self,
+        dataset: 'Dataset',
+        return_format: Literal['xyz', 'yz', 'z'] = 'z',
+        raw_out: bool = True,
+        numpy_out: bool = False,
+        predict_kw: dict = {},
+        dataloader_kw: dict = {},
+        progress_bar: bool = True,
+        progress_bar_kw: dict = {},
+    ) -> Iterator[Any]:
         """Returns an iterator over predictions on the given dataset.
 
         Args:
@@ -771,17 +862,22 @@ class Learner(ABC):
 
         cfg = self.cfg
 
-        num_workers = rv_config.get_namespace_option(
-            'rastervision',
-            'PREDICT_NUM_WORKERS',
-            default=cfg.data.num_workers)
+        num_workers = cast(
+            str | int,
+            rv_config.get_namespace_option(
+                'rastervision',
+                'PREDICT_NUM_WORKERS',
+                default=cfg.data.num_workers,
+            ),
+        )
 
-        dl_kw = dict(
+        dl_kw: dict[str, Any] = dict(
             collate_fn=self.get_collate_fn(),
             batch_size=cfg.solver.batch_sz if cfg.solver else 1,
             num_workers=int(num_workers),
             shuffle=False,
-            pin_memory=True)
+            pin_memory=True,
+        )
         dl_kw.update(dataloader_kw)
         dl = DataLoader(dataset, **dl_kw)
 
@@ -790,29 +886,33 @@ class Learner(ABC):
             return_format=return_format,
             raw_out=raw_out,
             batched_output=False,
-            predict_kw=predict_kw)
+            predict_kw=predict_kw,
+        )
 
         if numpy_out:
             if return_format == 'z':
-                preds = (self.output_to_numpy(p) for p in preds)
+                preds = (self.output_to_numpy(cast(Tensor, p)) for p in preds)
             else:
                 # only convert z
                 preds = ((*p[:-1], self.output_to_numpy(p[-1])) for p in preds)
 
         if progress_bar:
-            pb_kw = dict(desc='Predicting', total=len(dataset))
+            pb_kw: dict[str, Any] = dict(
+                desc='Predicting', total=len(cast(Sized, dataset))
+            )
             pb_kw.update(progress_bar_kw)
-            preds = tqdm(preds, **pb_kw)
+            preds = iter(tqdm(preds, **pb_kw))
 
         return preds
 
-    def predict_dataloader(self,
-                           dl: DataLoader,
-                           batched_output: bool = True,
-                           return_format: Literal['xyz', 'yz', 'z'] = 'z',
-                           raw_out: bool = True,
-                           predict_kw: dict = {}
-                           ) -> Iterator[Any] | Iterator[tuple[Any, ...]]:
+    def predict_dataloader(
+        self,
+        dl: DataLoader,
+        batched_output: bool = True,
+        return_format: Literal['xyz', 'yz', 'z'] = 'z',
+        raw_out: bool = True,
+        predict_kw: dict = {},
+    ) -> Iterator[Any] | Iterator[tuple[Any, ...]]:
         """Returns an iterator over predictions on the given dataloader.
 
         Args:
@@ -848,7 +948,8 @@ class Learner(ABC):
             dl,
             raw_out=raw_out,
             batched_output=batched_output,
-            predict_kw=predict_kw)
+            predict_kw=predict_kw,
+        )
 
         if return_format == 'yz':
             preds = ((y, z) for _, y, z in preds)
@@ -858,11 +959,12 @@ class Learner(ABC):
         return preds
 
     def _predict_dataloader(
-            self,
-            dl: DataLoader,
-            raw_out: bool = True,
-            batched_output: bool = True,
-            predict_kw: dict = {}) -> Iterator[tuple[Tensor, Any, Any]]:
+        self,
+        dl: DataLoader,
+        raw_out: bool = True,
+        batched_output: bool = True,
+        predict_kw: dict = {},
+    ) -> Iterator[tuple[Tensor, Any, Any]]:
         """Returns an iterator over predictions on the given dataloader.
 
         Args:
@@ -888,6 +990,7 @@ class Learner(ABC):
         if self.onnx_mode:
             log.info('Running inference with ONNX runtime.')
         else:
+            assert self.model is not None
             self.model.eval()
 
         for x, y in dl:
@@ -926,21 +1029,27 @@ class Learner(ABC):
         """Set up and validate params related to PyTorch DDP."""
 
         ddp_allowed = rv_config.get_namespace_option(
-            'rastervision', 'USE_DDP', True, as_bool=True)
-        self.ddp_start_method = rv_config.get_namespace_option(
-            'rastervision', 'DDP_START_METHOD', 'spawn').lower()
+            'rastervision', 'USE_DDP', True, as_bool=True
+        )
+        self.ddp_start_method = cast(
+            str,
+            rv_config.get_namespace_option(
+                'rastervision', 'DDP_START_METHOD', 'spawn'
+            ),
+        ).lower()
 
         self.is_ddp_process = False
         self.is_ddp_master = False
         self.is_ddp_local_master = False
         self.avoid_activating_cuda_runtime = False
 
-        self.ddp_world_size = get_env_var('WORLD_SIZE', None, int)
-        self.ddp_rank = get_env_var('RANK', None, int)
-        self.ddp_local_rank = get_env_var('LOCAL_RANK', None, int)
+        self.ddp_world_size: int | None = get_env_var('WORLD_SIZE', None, int)
+        self.ddp_rank: int | None = get_env_var('RANK', None, int)
+        self.ddp_local_rank: int | None = get_env_var('LOCAL_RANK', None, int)
         ddp_vars_set = all(
             v is not None
-            for v in [self.ddp_world_size, self.ddp_rank, self.ddp_local_rank])
+            for v in [self.ddp_world_size, self.ddp_rank, self.ddp_local_rank]
+        )
 
         if not ddp_allowed or not self.training:
             self.distributed = False
@@ -958,24 +1067,34 @@ class Learner(ABC):
             if self.ddp_world_size is None:
                 raise ValueError(
                     'WORLD_SIZE env variable must be specified if '
-                    'RASTERVISION_DDP_START_METHOD is not "spawn".')
+                    'RASTERVISION_DDP_START_METHOD is not "spawn".'
+                )
             self.distributed = True
             self.avoid_activating_cuda_runtime = True
         elif torch.cuda.is_available():
             dist_available = dist.is_available()
             gpu_count = torch.cuda.device_count()
             multi_gpus = gpu_count > 1
-            self.distributed = ddp_allowed and dist_available and multi_gpus
+            self.distributed = bool(
+                ddp_allowed and dist_available and multi_gpus
+            )
             if self.distributed:
                 log.info(
                     'Multiple GPUs detected (%d), will use DDP for training.',
-                    gpu_count)
+                    gpu_count,
+                )
                 world_size_is_set = self.ddp_world_size is not None
                 if not world_size_is_set:
                     self.ddp_world_size = gpu_count
-                if world_size_is_set and self.ddp_world_size < gpu_count:
-                    log.info('Using only WORLD_SIZE=%d of total %d GPUs.',
-                             self.ddp_world_size, gpu_count)
+                if (
+                    self.ddp_world_size is not None
+                    and self.ddp_world_size < gpu_count
+                ):
+                    log.info(
+                        'Using only WORLD_SIZE=%d of total %d GPUs.',
+                        self.ddp_world_size,
+                        gpu_count,
+                    )
         else:
             self.distributed = False
 
@@ -987,7 +1106,8 @@ class Learner(ABC):
             raise ValueError(
                 'In distributed mode, the model must be specified via '
                 'ModelConfig in LearnerConfig rather than be passed '
-                'as an instantiated object.')
+                'as an instantiated object.'
+            )
 
         dses_passed = any([self.train_ds, self.valid_ds, self.test_ds])
         if dses_passed and self.ddp_start_method != 'fork':
@@ -995,7 +1115,8 @@ class Learner(ABC):
                 'In distributed mode, if '
                 'RASTERVISION_DDP_START_METHOD != "fork", datasets must be '
                 'specified via DataConfig in LearnerConfig rather than be '
-                'passed as instantiated objects.')
+                'passed as instantiated objects.'
+            )
 
         if self.ddp_local_rank is not None:
             self.device = torch.device('cuda', self.ddp_local_rank)
@@ -1021,11 +1142,13 @@ class Learner(ABC):
         """
         cfg = self.cfg
 
+        assert self.output_dir_local is not None
         self.config_path = join(self.output_dir_local, 'learner-config.json')
         cfg.to_file(self.config_path)
         self.log_path = join(self.output_dir_local, 'log.csv')
-        self.last_model_weights_path = join(self.output_dir_local,
-                                            'last-model.pth')
+        self.last_model_weights_path = join(
+            self.output_dir_local, 'last-model.pth'
+        )
 
         if not self.distributed:
             # data
@@ -1067,11 +1190,13 @@ class Learner(ABC):
             if self.ddp_start_method == 'fork':
                 self.setup_data()
 
-    def get_start_and_end_epochs(self,
-                                 epochs: int | None = None) -> tuple[int, int]:
+    def get_start_and_end_epochs(
+        self, epochs: int | None = None
+    ) -> tuple[int, int]:
         """Get start and end epochs given epochs."""
         start_epoch = self.get_start_epoch()
         if epochs is None:
+            assert self.cfg.solver is not None
             end_epoch = self.cfg.solver.num_epochs
         else:
             end_epoch = start_epoch + epochs
@@ -1094,9 +1219,11 @@ class Learner(ABC):
             start_epoch = last_epoch + 1
         return start_epoch
 
-    def setup_model(self,
-                    model_weights_path: str | None = None,
-                    model_def_path: str | None = None) -> None:
+    def setup_model(
+        self,
+        model_weights_path: str | None = None,
+        model_def_path: str | None = None,
+    ) -> None:
         """Setup self.model.
 
         Args:
@@ -1107,13 +1234,17 @@ class Learner(ABC):
                 Will be available when loading from a bundle. Defaults to None.
         """
         if self.onnx_mode:
-            self.model = self.load_onnx_model(model_weights_path)
+            assert model_weights_path is not None
+            model = self.load_onnx_model(model_weights_path)
+            # ONNXRuntimeAdapter is used as a stand-in for an nn.Module
+            self.model = model  # pyright: ignore[reportAttributeAccessIssue]
             return
         if self.model is None:
             self.model = self.build_model(model_def_path=model_def_path)
         self.model.to(device=self.device)
-        if self.is_ddp_process and not isinstance(self.model,
-                                                  DDP):  # pragma: no cover
+        if self.is_ddp_process and not isinstance(
+            self.model, DDP
+        ):  # pragma: no cover
             self.model = nn.SyncBatchNorm.convert_sync_batchnorm(self.model)
             self.model = DDP(self.model, device_ids=[self.ddp_local_rank])
         self.load_init_weights(model_weights_path=model_weights_path)
@@ -1127,17 +1258,18 @@ class Learner(ABC):
             log.warning('DataConfig.img_channels is None. Defaulting to 3.')
             in_channels = 3
 
+        assert cfg.model is not None
         model = cfg.model.build(
             num_classes=cfg.data.num_classes,
             in_channels=in_channels,
             save_dir=self.modules_dir,
             hubconf_dir=model_def_path,
-            ddp_rank=self.ddp_local_rank)
+            ddp_rank=self.ddp_local_rank,
+        )
         return model
 
     def setup_data(self, distributed: bool | None = None):
-        """Set datasets and dataLoaders for train, validation, and test sets.
-        """
+        """Set datasets and dataLoaders for train, validation, and test sets."""
         if distributed is None:
             distributed = self.distributed
 
@@ -1167,23 +1299,25 @@ class Learner(ABC):
 
         log.info('Building dataloaders')
         self.train_dl, self.valid_dl, self.test_dl = self.build_dataloaders(
-            distributed=distributed)
+            distributed=distributed
+        )
 
     def build_datasets(self) -> tuple['Dataset', 'Dataset', 'Dataset']:
         """Build Datasets for train, validation, and test splits."""
-        log.info(f'Building datasets ...')
+        log.info('Building datasets ...')
         train_ds, val_ds, test_ds = self.cfg.data.build(tmp_dir=self.tmp_dir)
         return train_ds, val_ds, test_ds
 
-    def build_dataset(self,
-                      split: Literal['train', 'valid', 'test']) -> 'Dataset':
+    def build_dataset(
+        self, split: Literal['train', 'valid', 'test']
+    ) -> 'Dataset':
         """Build Dataset for split."""
         log.info('Building %s dataset ...', split)
         ds = self.cfg.data.build_dataset(split=split, tmp_dir=self.tmp_dir)
         return ds
 
     def build_dataloaders(
-            self, distributed: bool | None = None
+        self, distributed: bool | None = None
     ) -> tuple[DataLoader, DataLoader, DataLoader | None]:
         """Build DataLoaders for train, validation, and test splits."""
         if distributed is None:
@@ -1193,15 +1327,17 @@ class Learner(ABC):
         val_dl = self.build_dataloader('valid', distributed=distributed)
 
         test_dl = None
-        if self.test_ds is not None and len(self.test_ds) > 0:
+        if self.test_ds is not None and len(cast(Sized, self.test_ds)) > 0:
             test_dl = self.build_dataloader('test', distributed=distributed)
 
         return train_dl, val_dl, test_dl
 
-    def build_dataloader(self,
-                         split: Literal['train', 'valid', 'test'],
-                         distributed: bool | None = None,
-                         **kwargs) -> DataLoader:
+    def build_dataloader(
+        self,
+        split: Literal['train', 'valid', 'test'],
+        distributed: bool | None = None,
+        **kwargs,
+    ) -> DataLoader:
         """Build DataLoader for split."""
         if distributed is None:
             distributed = self.distributed
@@ -1210,7 +1346,9 @@ class Learner(ABC):
         if ds is None:
             ds = self.build_dataset(split)
 
-        batch_sz = self.cfg.solver.batch_sz
+        batch_sz = (
+            self.cfg.solver.batch_sz if self.cfg.solver is not None else 1
+        )
         num_workers = self.cfg.data.num_workers
         collate_fn = self.get_collate_fn()
         sampler = self.build_sampler(ds, split, distributed=distributed)
@@ -1218,15 +1356,19 @@ class Learner(ABC):
         if distributed:  # pragma: no cover
             world_sz = self.ddp_world_size
             if world_sz is None:
-                raise ValueError('World size not set. '
-                                 'Cannot determine per-process batch size.')
+                raise ValueError(
+                    'World size not set. '
+                    'Cannot determine per-process batch size.'
+                )
             if world_sz > batch_sz:
-                raise ValueError(f'World size ({world_sz}) is greater '
-                                 f'than total batch size ({batch_sz}).')
+                raise ValueError(
+                    f'World size ({world_sz}) is greater '
+                    f'than total batch size ({batch_sz}).'
+                )
             batch_sz //= world_sz
             log.debug('Per GPU batch size: %d', batch_sz)
 
-        args = dict(
+        args: dict[str, Any] = dict(
             batch_size=batch_sz,
             num_workers=num_workers,
             collate_fn=collate_fn,
@@ -1241,7 +1383,7 @@ class Learner(ABC):
             if split == 'train':
                 args['shuffle'] = True
                 # batchnorm layers expect batch size > 1 during training
-                args['drop_last'] = (len(ds) % batch_sz) == 1
+                args['drop_last'] = (len(cast(Sized, ds)) % batch_sz) == 1
             else:
                 args['shuffle'] = False
 
@@ -1257,10 +1399,12 @@ class Learner(ABC):
         """
         return None
 
-    def build_sampler(self,
-                      ds: 'Dataset',
-                      split: Literal['train', 'valid', 'test'],
-                      distributed: bool = False) -> 'Sampler | None':
+    def build_sampler(
+        self,
+        ds: 'Dataset',
+        split: str,
+        distributed: bool = False,
+    ) -> 'Sampler | None':
         """Build an optional sampler for the split's dataloader."""
         split = split.lower()
         sampler = None
@@ -1270,14 +1414,16 @@ class Learner(ABC):
                     ds,
                     shuffle=True,
                     num_replicas=self.ddp_world_size,
-                    rank=self.ddp_rank)
+                    rank=self.ddp_rank,
+                )
         elif split == 'valid':
             if distributed:  # pragma: no cover
                 sampler = DistributedSampler(
                     ds,
                     shuffle=False,
                     num_replicas=self.ddp_world_size,
-                    rank=self.ddp_rank)
+                    rank=self.ddp_rank,
+                )
         return sampler
 
     def setup_loss(self, loss_def_path: str | None = None) -> None:
@@ -1293,31 +1439,46 @@ class Learner(ABC):
         if self.loss is not None and isinstance(self.loss, nn.Module):
             self.loss.to(self.device)
 
-    def build_loss(self,
-                   loss_def_path: str | None = None) -> Callable[..., Tensor]:
+    def build_loss(
+        self, loss_def_path: str | None = None
+    ) -> Callable[..., Tensor]:
         """Build a loss Callable."""
         cfg = self.cfg
-        loss = cfg.solver.build_loss(
+        assert cfg.solver is not None
+        return cfg.solver.build_loss(
             num_classes=cfg.data.num_classes,
             save_dir=self.modules_dir,
-            hubconf_dir=loss_def_path)
-        return loss
+            hubconf_dir=loss_def_path,
+        )
 
     def build_optimizer(self) -> 'Optimizer':
         """Returns optimizer."""
+        assert self.cfg.solver is not None
+        assert self.model is not None
         return self.cfg.solver.build_optimizer(self.model)
 
-    def build_step_scheduler(self, start_epoch: int = 0) -> '_LRScheduler':
+    def build_step_scheduler(
+        self, start_epoch: int = 0
+    ) -> 'LRScheduler | None':
         """Returns an LR scheduler that changes the LR each step."""
+        assert self.cfg.solver is not None
+        assert self.opt is not None
+        assert self.train_ds is not None
         return self.cfg.solver.build_step_scheduler(
             optimizer=self.opt,
-            train_ds_sz=len(self.train_ds),
-            last_epoch=(start_epoch - 1))
+            train_ds_sz=len(cast(Sized, self.train_ds)),
+            last_epoch=(start_epoch - 1),
+        )
 
-    def build_epoch_scheduler(self, start_epoch: int = 0) -> '_LRScheduler':
+    def build_epoch_scheduler(
+        self, start_epoch: int = 0
+    ) -> 'LRScheduler | None':
         """Returns an LR scheduler that changes the LR each epoch."""
+        assert self.cfg.solver is not None
+        assert self.opt is not None
         return self.cfg.solver.build_epoch_scheduler(
-            optimizer=self.opt, last_epoch=(start_epoch - 1))
+            optimizer=self.opt, last_epoch=(start_epoch - 1)
+        )
 
     ################
     # Visualization
@@ -1326,10 +1487,12 @@ class Learner(ABC):
     def get_visualizer_class(self) -> type[Visualizer]:
         """Returns a Visualizer class object for plotting data samples."""
 
-    def plot_predictions(self,
-                         split: Literal['train', 'valid', 'test'],
-                         batch_limit: int | None = None,
-                         show: bool = False):
+    def plot_predictions(
+        self,
+        split: Literal['train', 'valid', 'test'],
+        batch_limit: int | None = None,
+        show: bool = False,
+    ):
         """Plot predictions for a split.
 
         Uses the first batch for the corresponding DataLoader.
@@ -1339,54 +1502,71 @@ class Learner(ABC):
             batch_limit: optional limit on (rendered) batch size
         """
         log.info(
-            f'Making and plotting sample predictions on the {split} set...')
+            f'Making and plotting sample predictions on the {split} set...'
+        )
         dl = self.get_dataloader(split)
+        assert dl is not None
+        assert self.output_dir_local is not None
         output_path = join(self.output_dir_local, f'{split}_preds.png')
         preds = self.predict_dataloader(
-            dl, return_format='xyz', batched_output=True, raw_out=True)
+            dl, return_format='xyz', batched_output=True, raw_out=True
+        )
         x, y, z = next(preds)
         self.visualizer.plot_batch(
-            x, y, output_path, z=z, batch_limit=batch_limit, show=show)
+            x, y, output_path, z=z, batch_limit=batch_limit, show=show
+        )
         log.info(f'Sample predictions written to {output_path}.')
 
-    def plot_dataloader(self,
-                        dl: DataLoader,
-                        output_path: str,
-                        batch_limit: int | None = None,
-                        show: bool = False):
+    def plot_dataloader(
+        self,
+        dl: DataLoader,
+        output_path: str,
+        batch_limit: int | None = None,
+        show: bool = False,
+    ):
         """Plot images and ground truth labels for a DataLoader."""
         x, y = next(iter(dl))
         self.visualizer.plot_batch(
-            x, y, output_path, batch_limit=batch_limit, show=show)
+            x, y, output_path, batch_limit=batch_limit, show=show
+        )
 
-    def plot_dataloaders(self,
-                         batch_limit: int | None = None,
-                         show: bool = False):
+    def plot_dataloaders(
+        self, batch_limit: int | None = None, show: bool = False
+    ):
         """Plot images and ground truth labels for all DataLoaders."""
         if self.train_dl:
+            assert self.output_dir_local is not None
             log.info('Plotting sample training batch.')
             self.plot_dataloader(
                 self.train_dl,
-                output_path=join(self.output_dir_local,
-                                 'dataloaders/train.png'),
+                output_path=join(
+                    self.output_dir_local, 'dataloaders/train.png'
+                ),
                 batch_limit=batch_limit,
-                show=show)
+                show=show,
+            )
         if self.valid_dl:
+            assert self.output_dir_local is not None
             log.info('Plotting sample validation batch.')
             self.plot_dataloader(
                 self.valid_dl,
-                output_path=join(self.output_dir_local,
-                                 'dataloaders/valid.png'),
+                output_path=join(
+                    self.output_dir_local, 'dataloaders/valid.png'
+                ),
                 batch_limit=batch_limit,
-                show=show)
+                show=show,
+            )
         if self.test_dl:
+            assert self.output_dir_local is not None
             log.info('Plotting sample test batch.')
             self.plot_dataloader(
                 self.test_dl,
-                output_path=join(self.output_dir_local,
-                                 'dataloaders/test.png'),
+                output_path=join(
+                    self.output_dir_local, 'dataloaders/test.png'
+                ),
                 batch_limit=batch_limit,
-                show=show)
+                show=show,
+            )
 
     #########
     # Bundle
@@ -1402,7 +1582,8 @@ class Learner(ABC):
                 'Model was not configured via ModelConfig, and therefore, '
                 'will not be reconstructable form the model-bundle. You will '
                 'need to initialize the model yourself and pass it to '
-                'from_model_bundle().')
+                'from_model_bundle().'
+            )
 
         log.info('Creating bundle.')
         model_bundle_dir = join(self.tmp_dir, 'model-bundle')
@@ -1415,12 +1596,15 @@ class Learner(ABC):
         cfg_uri = join(model_bundle_dir, 'learner-config.json')
         shutil.copy(self.config_path, cfg_uri)
 
+        assert self.output_dir_local is not None
+        assert self.model_bundle_uri is not None
         zip_path = join(self.output_dir_local, basename(self.model_bundle_uri))
         log.info(f'Saving bundle to {zip_path}.')
         zipdir(model_bundle_dir, zip_path)
 
-    def _bundle_model(self, model_bundle_dir: str,
-                      export_onnx: bool = True) -> None:
+    def _bundle_model(
+        self, model_bundle_dir: str, export_onnx: bool = True
+    ) -> None:
         """Save model weights and copy them to bundle dir."""
         model_not_set = self.model is None
         if model_not_set:
@@ -1442,12 +1626,14 @@ class Learner(ABC):
             self.model = None
             gc.collect()
 
-    def export_to_onnx(self,
-                       path: str,
-                       model: nn.Module | None = None,
-                       sample_input: Tensor | None = None,
-                       validate_export: bool = True,
-                       **kwargs) -> None:
+    def export_to_onnx(
+        self,
+        path: str,
+        model: nn.Module | None = None,
+        sample_input: Tensor | None = None,
+        validate_export: bool = True,
+        **kwargs,
+    ) -> None:
         """Export model to ONNX format via :func:`torch.onnx.export`.
 
         Args:
@@ -1470,9 +1656,10 @@ class Learner(ABC):
         """
         if model is None:
             model = self.model
+        assert model is not None
 
         if isinstance(model, DDP):
-            model = model.module
+            model = cast(nn.Module, model.module)
 
         training_state = model.training
 
@@ -1481,15 +1668,16 @@ class Learner(ABC):
             dl = self.valid_dl
             if dl is None:
                 dl = self.build_dataloader(
-                    'valid', batch_size=1, num_workers=0, distributed=False)
+                    'valid', batch_size=1, num_workers=0, distributed=False
+                )
             sample_input, _ = next(iter(dl))
 
         model_device = next(model.parameters()).device
         if model_device.type == 'cuda':
             torch.cuda.empty_cache()
-        sample_input = self.to_device(sample_input, model_device)
+        sample_input = cast(Tensor, self.to_device(sample_input, model_device))
 
-        args = dict(
+        args: dict[str, Any] = dict(
             input_names=['x'],
             output_names=['out'],
             dynamic_axes={
@@ -1507,17 +1695,25 @@ class Learner(ABC):
         )
         args.update(**kwargs)
         log.info('Exporting to model to ONNX.')
-        torch.onnx.export(model, sample_input, path, **args)
+        # torch's stub types `args` as a tuple, but a bare Tensor is accepted.
+        torch.onnx.export(
+            model,
+            sample_input,  # pyright: ignore[reportArgumentType]
+            path,
+            **args,
+        )
 
         model.train(training_state)
 
         if validate_export:
             import onnx
+
             model_onnx = onnx.load(path)
             onnx.checker.check_model(model_onnx)
 
     def _bundle_modules(self, model_bundle_dir: str) -> None:
         """Copy modules into bundle."""
+        assert self.modules_dir is not None
         if isdir(self.modules_dir):
             log.info('Copying modules into bundle.')
             bundle_modules_dir = join(model_bundle_dir, MODULES_DIRNAME)
@@ -1543,18 +1739,20 @@ class Learner(ABC):
         make_dir(bundle_transforms_dir)
 
         for tf in transforms:
-            tf_bundle_path = download_or_copy(tf['lambda_transforms_path'],
-                                              bundle_transforms_dir)
+            tf_bundle_path = download_or_copy(
+                tf['lambda_transforms_path'], bundle_transforms_dir
+            )
             # convert to a relative path
-            tf['lambda_transforms_path'] = join('model-bundle',
-                                                TRANSFORMS_DIRNAME,
-                                                basename(tf_bundle_path))
+            tf['lambda_transforms_path'] = join(
+                'model-bundle', TRANSFORMS_DIRNAME, basename(tf_bundle_path)
+            )
 
     #########
     # Misc.
     #########
-    def ddp(self, rank: int | None = None, world_size: int | None = None
-            ) -> DDPContextManager:  # pragma: no cover
+    def ddp(
+        self, rank: int | None = None, world_size: int | None = None
+    ) -> DDPContextManager:  # pragma: no cover
         """Return a :class:`DDPContextManager`.
 
         This should be used to wrap code that needs to be executed in parallel.
@@ -1577,6 +1775,7 @@ class Learner(ABC):
 
     def reduce_distributed_metrics(self, metrics: dict):  # pragma: no cover
         """Average numeric metrics across processes."""
+        assert self.ddp_world_size is not None
         for k in metrics.keys():
             v = metrics[k]
             if isinstance(v, (float, int)):
@@ -1622,8 +1821,9 @@ class Learner(ABC):
         else:
             return x.to(device)
 
-    def get_dataset(self, split: Literal['train', 'valid', 'test']
-                    ) -> DataLoader | None:
+    def get_dataset(
+        self, split: Literal['train', 'valid', 'test']
+    ) -> 'Dataset | None':
         """Get the Dataset for a split.
 
         Args:
@@ -1637,8 +1837,9 @@ class Learner(ABC):
             return self.test_ds
         raise ValueError(f'{split} is not a valid split')
 
-    def get_dataloader(self,
-                       split: Literal['train', 'valid', 'test']) -> DataLoader:
+    def get_dataloader(
+        self, split: Literal['train', 'valid', 'test']
+    ) -> DataLoader | None:
         """Get the DataLoader for a split.
 
         Args:
@@ -1691,6 +1892,7 @@ class Learner(ABC):
     def save_weights(self, path: str):
         """Save model weights to a local file."""
         model = self.model
+        assert model is not None
         if isinstance(model, DDP):
             model = model.module
         torch.save(model.state_dict(), path)
@@ -1704,10 +1906,12 @@ class Learner(ABC):
         """
         weights_path = download_if_needed(uri)
         model = self.model
+        assert model is not None
         if isinstance(model, DDP):
             model = model.module
         model.load_state_dict(
-            torch.load(weights_path, map_location=self.device), **kwargs)
+            torch.load(weights_path, map_location=self.device), **kwargs
+        )
 
     def load_checkpoint(self):
         """Load last weights from previous run if available."""
@@ -1728,24 +1932,29 @@ class Learner(ABC):
     def log_data_stats(self):
         """Log stats about each DataSet."""
         if self.train_ds is not None:
-            log.info(f'train_ds: {len(self.train_ds)} items')
+            log.info(f'train_ds: {len(cast(Sized, self.train_ds))} items')
         if self.valid_ds is not None:
-            log.info(f'valid_ds: {len(self.valid_ds)} items')
+            log.info(f'valid_ds: {len(cast(Sized, self.valid_ds))} items')
         if self.test_ds is not None:
-            log.info(f'test_ds: {len(self.test_ds)} items')
+            log.info(f'test_ds: {len(cast(Sized, self.test_ds))} items')
 
     def sync_to_cloud(self):
         """Sync any output to the cloud at output_uri."""
+        assert self.output_dir_local is not None
+        assert self.output_dir is not None
         sync_to_dir(self.output_dir_local, self.output_dir)
 
     def sync_from_cloud(self):
         """Sync any previous output in the cloud to output_dir."""
+        assert self.output_dir is not None
+        assert self.output_dir_local is not None
         sync_from_dir(self.output_dir, self.output_dir_local)
 
     def setup_tensorboard(self):
         """Setup for logging stats to TB."""
         self.tb_writer = None
         if self.cfg.log_tensorboard:
+            assert self.output_dir_local is not None
             self.tb_log_dir = join(self.output_dir_local, 'tb-logs')
             make_dir(self.tb_log_dir)
             self.tb_writer = SummaryWriter(log_dir=self.tb_log_dir)
@@ -1755,7 +1964,8 @@ class Learner(ABC):
         if self.cfg.run_tensorboard:  # pragma: no cover
             log.info('Starting tensorboard process')
             self.tb_process = Popen(
-                ['tensorboard', '--bind_all', f'--logdir={self.tb_log_dir}'])
+                ['tensorboard', '--bind_all', f'--logdir={self.tb_log_dir}']
+            )
             terminate_at_exit(self.tb_process)
 
     def stop_tensorboard(self):

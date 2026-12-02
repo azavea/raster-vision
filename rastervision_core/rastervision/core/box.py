@@ -1,21 +1,23 @@
-from typing import (TYPE_CHECKING, Literal, Sequence, overload)
-from collections.abc import Callable
-from pydantic import NonNegativeInt as NonNegInt, PositiveInt as PosInt
 import math
 import random
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Generic, Literal, Sequence, cast, overload
 
 import numpy as np
+from pydantic import NonNegativeInt as NonNegInt
+from pydantic import PositiveInt as PosInt
+from rasterio.windows import Window as RioWindow
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
-from rasterio.windows import Window as RioWindow
+from typing_extensions import TypeVar
 
+from rastervision.core.utils.misc import (
+    calculate_required_padding,
+    ensure_tuple,
+)
 from rastervision.pipeline.utils import repr_with_args
-from rastervision.core.utils.misc import (calculate_required_padding,
-                                          ensure_tuple)
 
 if TYPE_CHECKING:
-    from typing import Self
-    from shapely.geometry import MultiPolygon
     from shapely.geometry.base import BaseGeometry
 
 
@@ -23,10 +25,16 @@ class BoxSizeError(ValueError):
     pass
 
 
-class Box:
+# Pixel coordinates (int) by default; map coordinates are floats.
+T = TypeVar('T', int, float, default=int)
+# Used for functions that are not bound to a Box instance.
+NumT = TypeVar('NumT', int, float)
+
+
+class Box(Generic[T]):
     """A multi-purpose box (ie. rectangle) representation."""
 
-    def __init__(self, ymin: int, xmin: int, ymax: int, xmax: int):
+    def __init__(self, ymin: T, xmin: T, ymax: T, xmax: T):
         """Constructor.
 
         Although primarily intended for representing integer pixel coordinates
@@ -42,64 +50,66 @@ class Box:
         """
         if not all(math.isfinite(v) for v in (ymin, xmin, ymax, xmax)):
             raise ValueError(
-                f'Invalid Box coordinates: {(ymin, xmin, ymax, xmax)}.')
+                f'Invalid Box coordinates: {(ymin, xmin, ymax, xmax)}.'
+            )
 
         self.ymin = ymin
         self.xmin = xmin
         self.ymax = ymax
         self.xmax = xmax
 
-    def __eq__(self, other: 'Self') -> bool:
+    def __eq__(self, other: 'Box[T]') -> bool:
         """Return true if other has same coordinates."""
         return self.tuple_format() == other.tuple_format()
 
-    def __ne__(self, other: 'Self'):
+    def __ne__(self, other: 'Box[T]'):
         """Return true if other has different coordinates."""
         return self.tuple_format() != other.tuple_format()
 
     @property
-    def height(self) -> int:
+    def height(self) -> T:
         """Height of the Box."""
         return self.ymax - self.ymin
 
     @property
-    def width(self) -> int:
+    def width(self) -> T:
         """Width of the Box."""
         return self.xmax - self.xmin
 
     @property
-    def extent(self) -> 'Self':
+    def extent(self) -> 'Box[T]':
         """Return a Box(0, 0, h, w) representing the size of this Box."""
-        return Box(0, 0, self.height, self.width)
+        zero = cast(T, 0)  # 0 is a valid value for both int and float
+        return Box(zero, zero, self.height, self.width)
 
     @property
-    def size(self) -> tuple[int, int]:
+    def size(self) -> tuple[T, T]:
         """(height, width) tuple."""
         return self.height, self.width
 
     @property
-    def area(self) -> int:
+    def area(self) -> T:
         """Return area of Box."""
         return self.height * self.width
 
-    def normalize(self) -> 'Self':
+    def normalize(self) -> 'Box[T]':
         """Ensure ymin <= ymax and xmin <= xmax."""
         ymin, ymax = sorted((self.ymin, self.ymax))
         xmin, xmax = sorted((self.xmin, self.xmax))
         return Box(ymin, xmin, ymax, xmax)
 
-    def rasterio_format(self) -> tuple[tuple[int, int], tuple[int, int]]:
+    def rasterio_format(self) -> tuple[tuple[T, T], tuple[T, T]]:
         """Return Box in Rasterio format: ((ymin, ymax), (xmin, xmax))."""
         return ((self.ymin, self.ymax), (self.xmin, self.xmax))
 
-    def tuple_format(self) -> tuple[int, int, int, int]:
+    def tuple_format(self) -> tuple[T, T, T, T]:
         """Return a (ymin, xmin, ymax, xmax) tuple."""
         return (self.ymin, self.xmin, self.ymax, self.xmax)
 
-    def shapely_format(self) -> tuple[int, int, int, int]:
+    def shapely_format(self) -> tuple[T, T, T, T]:
         return self.to_xyxy()
 
-    def to_int(self):
+    def to_int(self) -> 'Box[int]':
         """Return a new Box with all coordinates cast to ints."""
         ymin, xmin, ymax, xmax = self
         ymin, xmin, ymax, xmax = int(ymin), int(xmin), int(ymax), int(xmax)
@@ -115,7 +125,7 @@ class Box:
         return np.array(self.tuple_format(), dtype=float)
 
     @staticmethod
-    def to_npboxes(boxes: list['Self']) -> np.ndarray:
+    def to_npboxes(boxes: list['Box']) -> np.ndarray:
         """Return nx4 numpy array from list of Box."""
         nb_boxes = len(boxes)
         npboxes = np.empty((nb_boxes, 4))
@@ -135,7 +145,7 @@ class Box:
     def __hash__(self) -> int:
         return hash(self.tuple_format())
 
-    def geojson_coordinates(self) -> list[tuple[int, int]]:
+    def geojson_coordinates(self) -> list[list[T]]:
         """Return Box as GeoJSON coordinates."""
         # Compass directions:
         nw = [self.xmin, self.ymin]
@@ -144,7 +154,7 @@ class Box:
         sw = [self.xmax, self.ymin]
         return [nw, ne, se, sw, nw]
 
-    def make_random_square_container(self, size: int) -> 'Self':
+    def make_random_square_container(self, size: int) -> 'Box[int]':
         """Return a new square Box that contains this Box.
 
         Args:
@@ -152,7 +162,7 @@ class Box:
         """
         return self.make_random_box_container(size, size)
 
-    def make_random_box_container(self, out_h: int, out_w: int) -> 'Self':
+    def make_random_box_container(self, out_h: int, out_w: int) -> 'Box[int]':
         """Return a new rectangular Box that contains this Box.
 
         Args:
@@ -178,7 +188,7 @@ class Box:
 
         return Box(out_ymin, out_xmin, out_ymin + out_h, out_xmin + out_w)
 
-    def make_random_square(self, size: int) -> 'Self':
+    def make_random_square(self, size: int) -> 'Box[int]':
         """Return new randomly positioned square Box that lies inside this Box.
 
         Args:
@@ -202,7 +212,7 @@ class Box:
 
         return Box.make_square(rand_y, rand_x, size)
 
-    def intersection(self, other: 'Self') -> 'Self':
+    def intersection(self, other: 'Box[T]') -> 'Box[T]':
         """Return the intersection of this Box and the other.
 
         Args:
@@ -212,7 +222,8 @@ class Box:
              The intersection of this box and the other one.
         """
         if not self.intersects(other):
-            return Box(0, 0, 0, 0)
+            zero = cast(T, 0)  # 0 is a valid value for both int and float
+            return Box(zero, zero, zero, zero)
 
         box1 = self.normalize()
         box2 = other.normalize()
@@ -223,7 +234,7 @@ class Box:
         ymax = min(box1.ymax, box2.ymax)
         return Box(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax)
 
-    def intersects(self, other: 'Self') -> bool:
+    def intersects(self, other: 'Box[T]') -> bool:
         box1 = self.normalize()
         box2 = other.normalize()
         if box1.ymax <= box2.ymin or box1.ymin >= box2.ymax:
@@ -233,7 +244,7 @@ class Box:
         return True
 
     @classmethod
-    def from_npbox(cls, npbox: np.ndarray) -> 'Self':
+    def from_npbox(cls, npbox: np.ndarray) -> 'Box[float]':
         """Return new Box based on npbox format.
 
         Args:
@@ -242,22 +253,22 @@ class Box:
         return Box(*npbox)
 
     @classmethod
-    def from_shapely(cls, shape: 'BaseGeometry') -> 'Self':
+    def from_shapely(cls, shape: 'BaseGeometry') -> 'Box[float]':
         """Instantiate from the bounds of a shapely geometry."""
         xmin, ymin, xmax, ymax = shape.bounds
         return Box(ymin, xmin, ymax, xmax)
 
     @classmethod
-    def from_rasterio(cls, rio_window: RioWindow) -> 'Self':
+    def from_rasterio(cls, rio_window: RioWindow) -> 'Box[int]':
         """Instantiate from a rasterio window."""
         yslice, xslice = rio_window.toslices()
         return Box(yslice.start, xslice.start, yslice.stop, xslice.stop)
 
-    def to_xywh(self) -> tuple[int, int, int, int]:
+    def to_xywh(self) -> tuple[T, T, T, T]:
         """Convert to (xmin, ymin, width, height) tuple"""
         return (self.xmin, self.ymin, self.width, self.height)
 
-    def to_xyxy(self) -> tuple[int, int, int, int]:
+    def to_xyxy(self) -> tuple[T, T, T, T]:
         """Convert to (xmin, ymin, xmax, ymax) tuple"""
         return (self.xmin, self.ymin, self.xmax, self.ymax)
 
@@ -273,18 +284,20 @@ class Box:
         """Convert to a Rasterio Window."""
         return RioWindow.from_slices(*self.to_slices())
 
-    def to_slices(self, h_step: int | None = None,
-                  w_step: int | None = None) -> tuple[slice, slice]:
+    def to_slices(
+        self, h_step: int | None = None, w_step: int | None = None
+    ) -> tuple[slice, slice]:
         """Convert to slices: ymin:ymax[:h_step], xmin:xmax[:w_step]"""
         return slice(self.ymin, self.ymax, h_step), slice(
-            self.xmin, self.xmax, w_step)
+            self.xmin, self.xmax, w_step
+        )
 
-    def translate(self, dy: int, dx: int) -> 'Self':
+    def translate(self, dy: T, dx: T) -> 'Box[T]':
         """Translate window along y and x axes by the given distances."""
         ymin, xmin, ymax, xmax = self
         return Box(ymin + dy, xmin + dx, ymax + dy, xmax + dx)
 
-    def to_global_coords(self, bbox: 'Self') -> 'Self':
+    def to_global_coords(self, bbox: 'Box[T]') -> 'Box[T]':
         """Go from bbox coords to global coords.
 
         E.g., Given a box Box(20, 20, 40, 40) and bbox Box(20, 20, 100, 100),
@@ -294,7 +307,7 @@ class Box:
         """
         return self.translate(dy=bbox.ymin, dx=bbox.xmin)
 
-    def to_local_coords(self, bbox: 'Self') -> 'Self':
+    def to_local_coords(self, bbox: 'Box[T]') -> 'Box[T]':
         """Go from to global coords bbox coords.
 
         E.g., Given a box Box(40, 40, 60, 60) and bbox Box(20, 20, 100, 100),
@@ -304,7 +317,9 @@ class Box:
         """
         return self.translate(dy=-bbox.ymin, dx=-bbox.xmin)
 
-    def reproject(self, transform_fn: Callable[[tuple], tuple]) -> 'Self':
+    def reproject(
+        self, transform_fn: Callable[[tuple[T, T]], tuple[T, T]]
+    ) -> 'Box[T]':
         """Reprojects this box based on a transform function.
 
         Args:
@@ -318,31 +333,37 @@ class Box:
         return Box(ymin, xmin, ymax, xmax)
 
     @staticmethod
-    def make_square(ymin, xmin, size) -> 'Self':
+    def make_square(ymin: NumT, xmin: NumT, size: NumT) -> 'Box[NumT]':
         """Return new square Box."""
         return Box(ymin, xmin, ymin + size, xmin + size)
 
-    def center_crop(self, edge_offset_y: int, edge_offset_x: int) -> 'Self':
+    def center_crop(self, edge_offset_y: T, edge_offset_x: T) -> 'Box[T]':
         """Return Box whose sides are eroded by the given offsets.
 
         Box(0, 0, 10, 10).center_crop(2, 4) ==  Box(2, 4, 8, 6)
         """
-        return Box(self.ymin + edge_offset_y, self.xmin + edge_offset_x,
-                   self.ymax - edge_offset_y, self.xmax - edge_offset_x)
+        return Box(
+            self.ymin + edge_offset_y,
+            self.xmin + edge_offset_x,
+            self.ymax - edge_offset_y,
+            self.xmax - edge_offset_x,
+        )
 
-    def erode(self, erosion_sz) -> 'Self':
+    def erode(self, erosion_sz: T) -> 'Box[T]':
         """Return new Box whose sides are eroded by erosion_sz."""
         return self.center_crop(erosion_sz, erosion_sz)
 
-    def buffer(self, buffer_sz: float, max_extent: 'Self') -> 'Self':
+    def buffer(
+        self: 'Box[int]', buffer_sz: float, max_extent: 'Box[int]'
+    ) -> 'Box[int]':
         """Return new Box whose sides are buffered by buffer_sz.
 
         The resulting box is clipped so that the values of the corners are
         always greater than zero and less than the height and width of
         max_extent.
         """
-        buffer_sz = max(0., buffer_sz)
-        if buffer_sz < 1.:
+        buffer_sz = max(0.0, buffer_sz)
+        if buffer_sz < 1.0:
             delta_width = int(round(buffer_sz * self.width))
             delta_height = int(round(buffer_sz * self.height))
         else:
@@ -351,31 +372,32 @@ class Box:
         return Box(
             max(0, math.floor(self.ymin - delta_height)),
             max(0, math.floor(self.xmin - delta_width)),
-            min(max_extent.height,
-                int(self.ymax) + delta_height),
-            min(max_extent.width,
-                int(self.xmax) + delta_width))
+            min(max_extent.height, int(self.ymax) + delta_height),
+            min(max_extent.width, int(self.xmax) + delta_width),
+        )
 
-    def pad(self, ymin: int, xmin: int, ymax: int, xmax: int) -> 'Self':
+    def pad(self, ymin: T, xmin: T, ymax: T, xmax: T) -> 'Box[T]':
         """Pad sides by the given amount."""
         return Box(
             ymin=self.ymin - ymin,
             xmin=self.xmin - xmin,
             ymax=self.ymax + ymax,
-            xmax=self.xmax + xmax)
+            xmax=self.xmax + xmax,
+        )
 
     def pad_directional(
-            self,
-            padding: tuple[NonNegInt, NonNegInt] | NonNegInt,
-            pad_direction: Literal['both', 'start', 'end'] = 'end') -> 'Self':
+        self: 'Box[int]',
+        padding: tuple[NonNegInt, NonNegInt] | NonNegInt,
+        pad_direction: Literal['both', 'start', 'end'] = 'end',
+    ) -> 'Box[int]':
         """Pad sides based on given padding and direction."""
 
-        padding: tuple[NonNegInt, NonNegInt] = ensure_tuple(padding)
+        padding = ensure_tuple(padding)
 
         if padding == (0, 0):
             return self
 
-        if padding[0] < 0 or padding[1] < 0:
+        if int(padding[0]) < 0 or int(padding[1]) < 0:
             raise ValueError('padding must be non-negative.')
 
         h_pad, w_pad = padding
@@ -386,18 +408,19 @@ class Box:
         elif pad_direction == 'start':
             return self.pad(ymin=h_pad, xmin=w_pad, ymax=0, xmax=0)
 
-        raise ValueError('pad_directions must be one of: '
-                         '"both", "start", "end".')
+        raise ValueError(
+            'pad_directions must be one of: "both", "start", "end".'
+        )
 
-    def copy(self) -> 'Self':
+    def copy(self) -> 'Box[T]':
         return Box(*self)
 
     def get_windows(
-            self,
-            size: PosInt | tuple[PosInt, PosInt],
-            stride: PosInt | tuple[PosInt, PosInt],
-            padding: NonNegInt | tuple[NonNegInt, NonNegInt] | None = None,
-            pad_direction: Literal['both', 'start', 'end'] = 'end'
+        self: 'Box[int]',
+        size: PosInt | tuple[PosInt, PosInt],
+        stride: PosInt | tuple[PosInt, PosInt],
+        padding: NonNegInt | tuple[NonNegInt, NonNegInt] | None = None,
+        pad_direction: Literal['both', 'start', 'end'] = 'end',
     ) -> 'SlidingWindows':
         """Return sliding windows for given size, stride, and padding.
 
@@ -431,10 +454,11 @@ class Box:
             size=size,
             stride=stride,
             padding=padding,
-            pad_direction=pad_direction)
+            pad_direction=pad_direction,
+        )
         return windows
 
-    def to_dict(self) -> dict[str, int]:
+    def to_dict(self) -> dict[str, T]:
         """Convert to a dict with keys: ymin, xmin, ymax, xmax."""
         return {
             'ymin': self.ymin,
@@ -444,13 +468,15 @@ class Box:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> 'Self':
+    def from_dict(cls, d: dict[str, T]) -> 'Box[T]':
         return cls(d['ymin'], d['xmin'], d['ymax'], d['xmax'])
 
     @staticmethod
-    def filter_by_aoi(windows: Sequence['Box'],
-                      aoi_polygons: list[Polygon],
-                      within: bool = True) -> tuple[list['Box'], list[int]]:
+    def filter_by_aoi(
+        windows: Sequence['Box'],
+        aoi_polygons: Sequence['BaseGeometry'],
+        within: bool = True,
+    ) -> tuple[list['Box'], list[int]]:
         """Filters windows by a list of AOI polygons
 
         Args:
@@ -458,7 +484,7 @@ class Box:
                 AOI polygon. Otherwise, windows are kept if they intersect an
                 AOI polygon.
         """
-        aoi: Polygon | MultiPolygon = unary_union(aoi_polygons)
+        aoi: BaseGeometry = unary_union(aoi_polygons)
         keep_window = aoi.contains if within else aoi.intersects
         inds = [
             i for i, w in enumerate(windows) if keep_window(w.to_shapely())
@@ -467,24 +493,26 @@ class Box:
         return filtered_windows, inds
 
     @staticmethod
-    def within_aoi(window: 'Box',
-                   aoi_polygons: Polygon | list[Polygon]) -> bool:
+    def within_aoi(
+        window: 'Box', aoi_polygons: 'BaseGeometry | Sequence[BaseGeometry]'
+    ) -> bool:
         """Check if window is within the union of given AOI polygons."""
-        aoi_polygons: Polygon | MultiPolygon = unary_union(aoi_polygons)
+        aoi: BaseGeometry = unary_union(aoi_polygons)
         w = window.to_shapely()
-        out = aoi_polygons.contains(w)
+        out = aoi.contains(w)
         return out
 
     @staticmethod
-    def intersects_aoi(window: 'Box',
-                       aoi_polygons: Polygon | list[Polygon]) -> bool:
+    def intersects_aoi(
+        window: 'Box', aoi_polygons: 'BaseGeometry | Sequence[BaseGeometry]'
+    ) -> bool:
         """Check if window intersects with the union of given AOI polygons."""
-        aoi_polygons: Polygon | MultiPolygon = unary_union(aoi_polygons)
+        aoi: BaseGeometry = unary_union(aoi_polygons)
         w = window.to_shapely()
-        out = aoi_polygons.intersects(w)
+        out = aoi.intersects(w)
         return out
 
-    def __contains__(self, query: 'Self | tuple[int, int]') -> bool:
+    def __contains__(self, query: 'Box[T] | tuple[T, T]') -> bool:
         """Check if box or point is contained within this box.
 
         Args:
@@ -495,8 +523,12 @@ class Box:
         """
         if isinstance(query, Box):
             ymin, xmin, ymax, xmax = query
-            return (ymin >= self.ymin and xmin >= self.xmin
-                    and ymax <= self.ymax and xmax <= self.xmax)
+            return (
+                ymin >= self.ymin
+                and xmin >= self.xmin
+                and ymax <= self.ymax
+                and xmax <= self.xmax
+            )
         elif isinstance(query, (tuple, list)):
             x, y = query
             return self.xmin <= x <= self.xmax and self.ymin <= y <= self.ymax
@@ -513,13 +545,13 @@ class SlidingWindows(Sequence[Box]):
     """
 
     def __init__(
-            self,
-            box: Box,
-            *,
-            size: PosInt | tuple[PosInt, PosInt],
-            stride: PosInt | tuple[PosInt, PosInt],
-            padding: NonNegInt | tuple[NonNegInt, NonNegInt] | None = None,
-            pad_direction: Literal['both', 'start', 'end'] = 'end',
+        self,
+        box: Box,
+        *,
+        size: PosInt | tuple[PosInt, PosInt],
+        stride: PosInt | tuple[PosInt, PosInt],
+        padding: NonNegInt | tuple[NonNegInt, NonNegInt] | None = None,
+        pad_direction: Literal['both', 'start', 'end'] = 'end',
     ):
         """Constructor.
 
@@ -545,8 +577,8 @@ class SlidingWindows(Sequence[Box]):
                 If ``'both'``, add padding to all sides.
                 Has no effect if padding is zero. Defaults to ``'end'``.
         """
-        size: tuple[PosInt, PosInt] = ensure_tuple(size)
-        stride: tuple[PosInt, PosInt] = ensure_tuple(stride)
+        size = ensure_tuple(size)
+        stride = ensure_tuple(stride)
 
         if size[0] <= 0 or size[1] <= 0 or stride[0] <= 0 or stride[1] <= 0:
             raise ValueError('size and stride must be positive.')
@@ -555,8 +587,9 @@ class SlidingWindows(Sequence[Box]):
             if size[0] < stride[0] or size[1] < stride[1]:
                 padding = (0, 0)
             else:
-                padding = calculate_required_padding(box.size, size, stride,
-                                                     pad_direction)
+                padding = calculate_required_padding(
+                    box.size, size, stride, pad_direction
+                )
         self.box = box
         self.size = size
         self.stride = stride
@@ -575,20 +608,19 @@ class SlidingWindows(Sequence[Box]):
         self.total = self.nrows * self.ncols
 
     @overload
-    def __getitem__(self, i: int | np.integer) -> Box:
-        ...
+    def __getitem__(self, key: int | np.integer) -> Box: ...
 
     @overload
-    def __getitem__(self, s: slice) -> list[Box]:
-        ...
+    def __getitem__(self, key: slice) -> list[Box]: ...
 
     @overload
-    def __getitem__(self, inds: Sequence[int]) -> list[Box]:
-        ...
+    def __getitem__(self, key: Sequence[int] | np.ndarray) -> list[Box]: ...
 
-    def __getitem__(self, key: int | slice | Sequence[int]) -> Box | list[Box]:
+    def __getitem__(
+        self, key: int | np.integer | slice | Sequence[int] | np.ndarray
+    ) -> Box | list[Box]:
         if isinstance(key, int | np.integer):
-            row, col = self.index_to_rowcol(key)
+            row, col = self.index_to_rowcol(cast(int, key))
             return self.get_by_rowcol(row, col)
         if isinstance(key, slice):
             start = 0 if key.start is None else key.start

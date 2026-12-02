@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING, Iterable
+
 import numpy as np
 from shapely.geometry import shape
 
@@ -6,13 +7,18 @@ from rastervision.core.box import Box
 from rastervision.core.data.label.labels import Labels
 from rastervision.core.data.label.tfod_utils.np_box_list import NpBoxList
 from rastervision.core.data.label.tfod_utils.np_box_list_ops import (
-    prune_non_overlapping_boxes, clip_to_window, concatenate,
-    non_max_suppression)
+    clip_to_window,
+    concatenate,
+    non_max_suppression,
+    prune_non_overlapping_boxes,
+)
 
 if TYPE_CHECKING:
     from typing import Self
-    from rastervision.core.data import (ClassConfig, CRSTransformer)
-    from shapely.geometry import Polygon
+
+    from shapely.geometry.base import BaseGeometry
+
+    from rastervision.core.data import ClassConfig, CRSTransformer
 
 
 class ObjectDetectionLabels(Labels):
@@ -21,10 +27,12 @@ class ObjectDetectionLabels(Labels):
     Implemented using the Tensorflow Object Detection API's BoxList class.
     """
 
-    def __init__(self,
-                 npboxes: np.ndarray,
-                 class_ids: np.ndarray,
-                 scores: np.ndarray = None):
+    def __init__(
+        self,
+        npboxes: np.ndarray,
+        class_ids: np.ndarray,
+        scores: np.ndarray | None = None,
+    ):
         """Construct a set of object detection labels.
 
         Args:
@@ -44,12 +52,14 @@ class ObjectDetectionLabels(Labels):
             scores = np.ones(class_ids.shape)
         self.boxlist.add_field('scores', scores)
 
-    def __add__(self, other: 'Self') -> 'Self':
+    def __add__(self, other: 'Self') -> 'ObjectDetectionLabels':
         return ObjectDetectionLabels.concatenate(self, other)
 
     def __eq__(self, other: 'Self') -> bool:
-        return (isinstance(other, ObjectDetectionLabels)
-                and self.to_dict() == other.to_dict())
+        return (
+            isinstance(other, ObjectDetectionLabels)
+            and self.to_dict() == other.to_dict()
+        )
 
     def __setitem__(self, window: Box, item: dict[str, np.ndarray]):
         boxes = item['boxes']
@@ -61,18 +71,21 @@ class ObjectDetectionLabels(Labels):
         concatenated_labels = self + new_labels
         self.boxlist = concatenated_labels.boxlist
 
-    def __getitem__(self, window: Box) -> 'Self':
+    def __getitem__(self, window: Box) -> 'ObjectDetectionLabels':
         return ObjectDetectionLabels.get_overlapping(self, window)
 
     def assert_equal(self, expected_labels: 'Self'):
-        np.testing.assert_array_equal(self.get_npboxes(),
-                                      expected_labels.get_npboxes())
-        np.testing.assert_array_equal(self.get_class_ids(),
-                                      expected_labels.get_class_ids())
-        np.testing.assert_array_equal(self.get_scores(),
-                                      expected_labels.get_scores())
+        np.testing.assert_array_equal(
+            self.get_npboxes(), expected_labels.get_npboxes()
+        )
+        np.testing.assert_array_equal(
+            self.get_class_ids(), expected_labels.get_class_ids()
+        )
+        np.testing.assert_array_equal(
+            self.get_scores(), expected_labels.get_scores()
+        )
 
-    def filter_by_aoi(self, aoi_polygons: Iterable['Polygon']):
+    def filter_by_aoi(self, aoi_polygons: Iterable['BaseGeometry']):
         boxes = self.get_boxes()
         class_ids = self.get_class_ids()
         scores = self.get_scores()
@@ -93,28 +106,35 @@ class ObjectDetectionLabels(Labels):
             return ObjectDetectionLabels.make_empty()
 
         return ObjectDetectionLabels(
-            np.array(new_boxes), np.array(new_class_ids), np.array(new_scores))
+            np.array(new_boxes), np.array(new_class_ids), np.array(new_scores)
+        )
 
     @classmethod
     def make_empty(cls) -> 'Self':
         npboxes = np.empty((0, 4))
-        class_ids = np.empty((0, ))
-        scores = np.empty((0, ))
+        class_ids = np.empty((0,))
+        scores = np.empty((0,))
         return cls(npboxes, class_ids, scores)
 
     @staticmethod
     def from_boxlist(boxlist: NpBoxList):
         """Make ObjectDetectionLabels from BoxList object."""
-        scores = (boxlist.get_field('scores')
-                  if boxlist.has_field('scores') else None)
+        scores = (
+            boxlist.get_field('scores')
+            if boxlist.has_field('scores')
+            else None
+        )
         return ObjectDetectionLabels(
-            boxlist.get(), boxlist.get_field('classes'), scores=scores)
+            boxlist.get(), boxlist.get_field('classes'), scores=scores
+        )
 
     @staticmethod
-    def from_geojson(geojson: dict,
-                     bbox: Box | None = None,
-                     ioa_thresh: float = 0.8,
-                     clip: bool = True) -> 'Self':
+    def from_geojson(
+        geojson: dict,
+        bbox: Box | None = None,
+        ioa_thresh: float = 0.8,
+        clip: bool = True,
+    ) -> 'ObjectDetectionLabels':
         """Convert GeoJSON to ObjectDetectionLabels object.
 
         If bbox is provided, filter out the boxes that lie "more than a little
@@ -142,10 +162,11 @@ class ObjectDetectionLabels(Labels):
 
         if bbox is not None:
             labels = ObjectDetectionLabels.get_overlapping(
-                labels, bbox, ioa_thresh=ioa_thresh, clip=clip)
+                labels, bbox, ioa_thresh=ioa_thresh, clip=clip
+            )
         return labels
 
-    def get_boxes(self) -> list[Box]:
+    def get_boxes(self) -> list[Box[float]]:
         """Return list of Boxes."""
         return [Box.from_npbox(npbox) for npbox in self.boxlist.get()]
 
@@ -153,9 +174,7 @@ class ObjectDetectionLabels(Labels):
         return self.boxlist.get()
 
     def get_scores(self) -> np.ndarray:
-        if self.boxlist.has_field('scores'):
-            return self.boxlist.get_field('scores')
-        return None
+        return self.boxlist.get_field('scores')
 
     def get_class_ids(self) -> np.ndarray:
         return self.boxlist.get_field('classes')
@@ -229,10 +248,12 @@ class ObjectDetectionLabels(Labels):
         return npboxes * np.array([[height, width, height, width]])
 
     @staticmethod
-    def get_overlapping(labels: 'Self',
-                        window: Box,
-                        ioa_thresh: float = 0.5,
-                        clip: bool = False) -> 'Self':
+    def get_overlapping(
+        labels: 'ObjectDetectionLabels',
+        window: 'Box[int] | Box[float]',
+        ioa_thresh: float = 0.5,
+        clip: bool = False,
+    ) -> 'ObjectDetectionLabels':
         """Return subset of labels that overlap with window.
 
         Args:
@@ -247,23 +268,28 @@ class ObjectDetectionLabels(Labels):
         window_npbox = window.npbox_format()
         window_boxlist = NpBoxList(np.expand_dims(window_npbox, axis=0))
         boxlist = prune_non_overlapping_boxes(
-            labels.boxlist, window_boxlist, minoverlap=ioa_thresh)
+            labels.boxlist, window_boxlist, minoverlap=ioa_thresh
+        )
         if clip:
             boxlist = clip_to_window(boxlist, window_npbox)
 
         return ObjectDetectionLabels.from_boxlist(boxlist)
 
     @staticmethod
-    def concatenate(labels1: 'Self', labels2: 'Self') -> 'Self':
+    def concatenate(
+        labels1: 'ObjectDetectionLabels', labels2: 'ObjectDetectionLabels'
+    ) -> 'ObjectDetectionLabels':
         """Return concatenation of labels."""
         new_boxlist = concatenate([labels1.to_boxlist(), labels2.to_boxlist()])
         return ObjectDetectionLabels.from_boxlist(new_boxlist)
 
     @staticmethod
-    def prune_duplicates(labels: 'Self',
-                         score_thresh: float,
-                         merge_thresh: float,
-                         max_output_size: int | None = None) -> 'Self':
+    def prune_duplicates(
+        labels: 'ObjectDetectionLabels',
+        score_thresh: float,
+        merge_thresh: float,
+        max_output_size: int | None = None,
+    ) -> 'ObjectDetectionLabels':
         """Remove duplicate boxes via non-maximum suppression.
 
         Args:
@@ -283,14 +309,17 @@ class ObjectDetectionLabels(Labels):
             labels.boxlist,
             max_output_size=max_output_size,
             iou_threshold=merge_thresh,
-            score_threshold=score_thresh)
+            score_threshold=score_thresh,
+        )
         return ObjectDetectionLabels.from_boxlist(pruned_boxlist)
 
-    def save(self,
-             uri: str,
-             class_config: 'ClassConfig',
-             crs_transformer: 'CRSTransformer',
-             bbox: Box | None = None) -> None:
+    def save(
+        self,
+        uri: str,
+        class_config: 'ClassConfig',
+        crs_transformer: 'CRSTransformer',
+        bbox: Box | None = None,
+    ) -> None:
         """Save labels as a GeoJSON file.
 
         Args:
@@ -307,5 +336,6 @@ class ObjectDetectionLabels(Labels):
             uri=uri,
             class_config=class_config,
             crs_transformer=crs_transformer,
-            bbox=bbox)
+            bbox=bbox,
+        )
         label_store.save(self)

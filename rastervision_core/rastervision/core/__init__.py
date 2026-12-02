@@ -1,9 +1,11 @@
-# flake8: noqa
+# The order of these imports matters (to avoid circular imports).
+# isort: skip_file
 
 
 def register_plugin(registry):
     registry.set_plugin_version('rastervision.core', 14)
     from rastervision.core.cli import predict, predict_scene
+
     registry.add_plugin_command(predict)
     registry.add_plugin_command(predict_scene)
 

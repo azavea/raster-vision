@@ -1,12 +1,13 @@
-from typing import TYPE_CHECKING, Any
-import os
-from os.path import abspath, basename, join
-import shutil
-from threading import Timer
-import time
-import logging
 import json
+import logging
+import os
+import shutil
+import time
 import zipfile
+from contextlib import AbstractContextManager
+from os.path import abspath, basename, join
+from threading import Timer
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from tqdm.auto import tqdm
@@ -14,7 +15,9 @@ from tqdm.auto import tqdm
 from rastervision.pipeline import rv_config_ as rv_config
 from rastervision.pipeline.file_system import FileSystem
 from rastervision.pipeline.file_system.local_file_system import (
-    LocalFileSystem, make_dir)
+    LocalFileSystem,
+    make_dir,
+)
 
 if TYPE_CHECKING:
     from tempfile import TemporaryDirectory
@@ -22,8 +25,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def get_local_path(uri: str, download_dir: str,
-                   fs: FileSystem | None = None) -> str:
+def get_local_path(
+    uri: str, download_dir: str | None, fs: type[FileSystem] | None = None
+) -> str:
     """Return the path where a local copy of URI should be stored.
 
     If ``uri`` is local, return it. If it's remote, we generate a path for it
@@ -32,7 +36,7 @@ def get_local_path(uri: str, download_dir: str,
     Args:
         uri: the URI of the file to be copied
         download_dir: path of the local directory in which files should
-            be copied
+            be copied. Only required if ``uri`` is remote.
         fs: if supplied, use fs instead of automatically chosen FileSystem for
             URI
 
@@ -44,15 +48,21 @@ def get_local_path(uri: str, download_dir: str,
 
     if not fs:
         fs = FileSystem.get_file_system(uri, 'r')
+    if download_dir is None:
+        if not issubclass(fs, LocalFileSystem):
+            raise ValueError(f'download_dir is required for remote URI {uri}.')
+        return uri
     path = fs.local_path(uri, download_dir)
 
     return path
 
 
-def sync_to_dir(src_dir: str,
-                dst_dir_uri: str,
-                delete: bool = False,
-                fs: FileSystem | None = None) -> None:  # pragma: no cover
+def sync_to_dir(
+    src_dir: str,
+    dst_dir_uri: str,
+    delete: bool = False,
+    fs: type[FileSystem] | None = None,
+) -> None:  # pragma: no cover
     """Synchronize a local source directory to destination directory.
 
     Transfers files from source to destination directories so that the
@@ -72,10 +82,12 @@ def sync_to_dir(src_dir: str,
     fs.sync_to_dir(src_dir, dst_dir_uri, delete=delete)
 
 
-def sync_from_dir(src_dir_uri: str,
-                  dst_dir: str,
-                  delete: bool = False,
-                  fs: FileSystem | None = None):
+def sync_from_dir(
+    src_dir_uri: str,
+    dst_dir: str,
+    delete: bool = False,
+    fs: type[FileSystem] | None = None,
+):
     """Synchronize a source directory to local destination directory.
 
     Transfers files from source to destination directories so that the
@@ -95,10 +107,12 @@ def sync_from_dir(src_dir_uri: str,
     fs.sync_from_dir(src_dir_uri, dst_dir, delete=delete)
 
 
-def start_sync(src_dir: str,
-               dst_dir_uri: str,
-               sync_interval: int = 600,
-               fs: FileSystem | None = None) -> None:  # pragma: no cover
+def start_sync(
+    src_dir: str,
+    dst_dir_uri: str,
+    sync_interval: int = 600,
+    fs: type[FileSystem] | None = None,
+) -> AbstractContextManager[Timer]:  # pragma: no cover
     """Repeatedly sync a local source directory to a destination on a schedule.
 
     Calls :func:`sync_to_dir` on a schedule.
@@ -132,10 +146,12 @@ def start_sync(src_dir: str,
     return SyncThread()
 
 
-def download_if_needed(uri: str,
-                       download_dir: str | None = None,
-                       fs: FileSystem | None = None,
-                       use_cache: bool = True) -> str:
+def download_if_needed(
+    uri: str,
+    download_dir: str | None = None,
+    fs: type[FileSystem] | None = None,
+    use_cache: bool = True,
+) -> str:
     """Download a file to a directory if remote and return its local path.
 
     The full local path, within ``download_dir``, is determined by
@@ -180,8 +196,9 @@ def download_if_needed(uri: str,
     return local_path
 
 
-def download_or_copy(uri: str, target_dir: str,
-                     fs: FileSystem | None = None) -> str:
+def download_or_copy(
+    uri: str, target_dir: str, fs: type[FileSystem] | None = None
+) -> str:
     """Download or copy a file to a directory and return the local file path.
 
     If the file already exists in ``target_dir``, nothing is done. If the file
@@ -208,9 +225,9 @@ def download_or_copy(uri: str, target_dir: str,
     return target_path
 
 
-def file_exists(uri: str,
-                fs: FileSystem | None = None,
-                include_dir: bool = True) -> bool:
+def file_exists(
+    uri: str, fs: type[FileSystem] | None = None, include_dir: bool = True
+) -> bool:
     """Check if file exists.
 
     Args:
@@ -226,8 +243,9 @@ def file_exists(uri: str,
     return fs.file_exists(uri, include_dir)
 
 
-def list_paths(uri: str, ext: str = '', fs: FileSystem | None = None,
-               **kwargs) -> list[str]:
+def list_paths(
+    uri: str, ext: str = '', fs: type[FileSystem] | None = None, **kwargs
+) -> list[str]:
     """List paths rooted at URI.
 
     Optionally only include paths with a certain file extension.
@@ -248,8 +266,9 @@ def list_paths(uri: str, ext: str = '', fs: FileSystem | None = None,
     return fs.list_paths(uri, ext=ext, **kwargs)
 
 
-def upload_or_copy(src_path: str, dst_uri: str,
-                   fs: FileSystem | None = None) -> None:
+def upload_or_copy(
+    src_path: str, dst_uri: str, fs: type[FileSystem] | None = None
+) -> None:
     """Upload or copy a file.
 
     If ``dst_uri`` is local, the file is copied. Otherwise, it is uploaded.
@@ -276,7 +295,7 @@ def upload_or_copy(src_path: str, dst_uri: str,
     fs.copy_to(src_path, dst_uri)
 
 
-def file_to_str(uri: str, fs: FileSystem | None = None) -> str:
+def file_to_str(uri: str, fs: type[FileSystem] | None = None) -> str:
     """Load contents of text file into a string.
 
     Args:
@@ -294,8 +313,9 @@ def file_to_str(uri: str, fs: FileSystem | None = None) -> str:
     return fs.read_str(uri)
 
 
-def str_to_file(content_str: str, uri: str,
-                fs: FileSystem | None = None) -> None:
+def str_to_file(
+    content_str: str, uri: str, fs: type[FileSystem] | None = None
+) -> None:
     """Writes string to text file.
 
     Args:
@@ -337,7 +357,7 @@ def zipdir(dir: str, zip_path: str) -> None:
                 for fn in filenames:
                     bar.set_postfix_str(fn)
                     src = join(dirpath, fn)
-                    dst = join(dirpath[len(dir):], fn)
+                    dst = join(dirpath[len(dir) :], fn)
                     ziph.write(src, dst)
                     bar.update(1)
 
@@ -362,9 +382,9 @@ def is_archive(uri: str) -> bool:
     return any(uri.endswith(fmt) for fmt in formats)
 
 
-def extract(uri: str,
-            target_dir: str | None = None,
-            download_dir: str | None = None) -> str:
+def extract(
+    uri: str, target_dir: str | None = None, download_dir: str | None = None
+) -> str:
     """Extract a compressed file."""
     if target_dir is None:
         target_dir = rv_config.get_cache_dir()
@@ -374,7 +394,7 @@ def extract(uri: str,
     return target_dir
 
 
-def get_tmp_dir() -> 'TemporaryDirectory':
+def get_tmp_dir() -> 'TemporaryDirectory[str]':
     """Return temporary directory given by the :class:`RVConfig`.
 
     Returns:

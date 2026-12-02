@@ -1,9 +1,9 @@
-from urllib.parse import urlparse
 import logging
 from itertools import islice
+from urllib.parse import urlparse
 
 import boto3
-from pystac import StacIO, Catalog, Item
+from pystac import Catalog, Item, StacIO
 from pystac.stac_io import DefaultStacIO
 from shapely.geometry import box
 
@@ -12,30 +12,35 @@ from rastervision.pipeline.file_system import file_to_json
 log = logging.getLogger(__name__)
 
 
-def setup_stac_io() -> None:
-    def read_method(uri: str):
-        parsed = urlparse(uri)
+class S3StacIO(DefaultStacIO):
+    """A :class:`pystac.StacIO` that can also read from and write to S3."""
+
+    def read_text_from_href(self, href: str) -> str:
+        parsed = urlparse(href)
         if parsed.scheme == 's3':
             bucket = parsed.netloc
             key = parsed.path[1:]
             s3 = boto3.resource('s3')
-            obj = s3.Object(bucket, key)
+            # boto3 resource classes are generated dynamically
+            obj = s3.Object(bucket, key)  # pyright: ignore[reportAttributeAccessIssue]
             return obj.get()['Body'].read().decode('utf-8')
-        else:
-            return DefaultStacIO.read_text_method(uri)
+        return super().read_text_from_href(href)
 
-    def write_method(uri: str, txt: str):
-        parsed = urlparse(uri)
+    def write_text_to_href(self, href: str, txt: str) -> None:
+        parsed = urlparse(href)
         if parsed.scheme == 's3':
             bucket = parsed.netloc
             key = parsed.path[1:]
             s3 = boto3.resource('s3')
-            s3.Object(bucket, key).put(Body=txt)
+            # boto3 resource classes are generated dynamically
+            obj = s3.Object(bucket, key)  # pyright: ignore[reportAttributeAccessIssue]
+            obj.put(Body=txt)
         else:
-            DefaultStacIO.write_text_method(uri, txt)
+            super().write_text_to_href(href, txt)
 
-    StacIO.read_text_method = read_method
-    StacIO.write_text_method = write_method
+
+def setup_stac_io() -> None:
+    StacIO.set_default(S3StacIO)
 
 
 def is_label_item(item: Item) -> bool:
@@ -59,6 +64,7 @@ def get_linked_image_item(label_item: Item) -> Item | None:
     elif len(links) > 1:
         raise NotImplementedError()
     image_item = links[0].resolve_stac_object().target
+    assert isinstance(image_item, Item)
     return image_item
 
 
@@ -83,13 +89,16 @@ def parse_stac(stac_uri: str, item_limit: int | None = None) -> list[dict]:
     version: str = cat.to_dict()['stac_version']
 
     if not version.startswith('1.0'):
-        log.warning(f'Parsing is not guaranteed to work correctly for '
-                    f'STAC version != 1.0.*. Found version: {version}.')
+        log.warning(
+            f'Parsing is not guaranteed to work correctly for '
+            f'STAC version != 1.0.*. Found version: {version}.'
+        )
 
     cat.make_all_asset_hrefs_absolute()
 
     label_items = list(
-        islice(filter(is_label_item, cat.get_all_items()), item_limit))
+        islice(filter(is_label_item, cat.get_all_items()), item_limit)
+    )
     image_items = [get_linked_image_item(item) for item in label_items]
 
     if len(label_items) == 0:
@@ -98,35 +107,43 @@ def parse_stac(stac_uri: str, item_limit: int | None = None) -> list[dict]:
     out = []
     for label_item, image_item in zip(label_items, image_items):
         label_uri: str = list(label_item.assets.values())[0].href
-        label_bbox = box(*label_item.bbox)
+        assert label_item.bbox is not None
+        # box() takes (minx, miny, maxx, maxy); the bbox is unpacked as a list.
+        label_bbox = box(*label_item.bbox)  # pyright: ignore[reportArgumentType]
         aoi_geometry: dict | None = label_item.geometry
 
         if image_item is not None:
             image_assets = [
-                asset for asset in image_item.get_assets().values()
-                if 'image' in asset.media_type
+                asset
+                for asset in image_item.get_assets().values()
+                if asset.media_type is not None and 'image' in asset.media_type
             ]
             image_uris = [asset.href for asset in image_assets]
-            image_bbox = box(*image_item.bbox)
+            assert image_item.bbox is not None
+            # box() takes (minx, miny, maxx, maxy); the bbox is unpacked as a list.
+            image_bbox = box(*image_item.bbox)  # pyright: ignore[reportArgumentType]
             bboxes_intersect = label_bbox.intersects(image_bbox)
         else:
             image_uris = []
             image_bbox = None
             bboxes_intersect = False
 
-        out.append({
-            'label_uri': label_uri,
-            'image_uris': image_uris,
-            'label_bbox': label_bbox,
-            'image_bbox': image_bbox,
-            'bboxes_intersect': bboxes_intersect,
-            'aoi_geometry': aoi_geometry
-        })
+        out.append(
+            {
+                'label_uri': label_uri,
+                'image_uris': image_uris,
+                'label_bbox': label_bbox,
+                'image_bbox': image_bbox,
+                'bboxes_intersect': bboxes_intersect,
+                'aoi_geometry': aoi_geometry,
+            }
+        )
     return out
 
 
-def read_stac(uri: str, extract_dir: str | None = None,
-              **kwargs) -> list[dict]:
+def read_stac(
+    uri: str, extract_dir: str | None = None, **kwargs
+) -> list[dict]:
     """Parse the contents of a STAC catalog.
 
     The file is downloaded if needed. If it is a zip file, it is unzipped and
@@ -150,22 +167,28 @@ def read_stac(uri: str, extract_dir: str | None = None,
         assets in the STAC catalog.
     """
     from pathlib import Path
-    from rastervision.pipeline.file_system.utils import (download_if_needed,
-                                                         is_archive, extract)
+
+    from rastervision.pipeline.file_system.utils import (
+        download_if_needed,
+        extract,
+        is_archive,
+    )
 
     catalog_path = download_if_needed(uri)
     if catalog_path.lower().endswith('.json'):
         return parse_stac(catalog_path, **kwargs)
 
     if not is_archive(catalog_path):
-        raise ValueError(f'Unsupported file format: ("{uri}"). '
-                         'URIS must be a JSON file or compressed archive.')
+        raise ValueError(
+            f'Unsupported file format: ("{uri}"). '
+            'URIS must be a JSON file or compressed archive.'
+        )
 
     extract_dir = extract(catalog_path, extract_dir)
     catalog_paths = list(Path(extract_dir).glob('**/catalog.json'))
     if len(catalog_paths) == 0:
         raise FileNotFoundError(f'Unable to find "catalog.json" in {uri}.')
     elif len(catalog_paths) > 1:
-        raise Exception(f'More than one "catalog.json" found in ' f'{uri}.')
+        raise Exception(f'More than one "catalog.json" found in {uri}.')
     catalog_path = str(catalog_paths[0])
     return parse_stac(catalog_path, **kwargs)
