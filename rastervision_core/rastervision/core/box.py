@@ -397,7 +397,7 @@ class Box(Generic[T]):
         if padding == (0, 0):
             return self
 
-        if padding[0] < 0 or padding[1] < 0:
+        if int(padding[0]) < 0 or int(padding[1]) < 0:
             raise ValueError('padding must be non-negative.')
 
         h_pad, w_pad = padding
