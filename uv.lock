@@ -3073,7 +3073,7 @@ wheels = [
 
 [[package]]
 name = "rastervision"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "." }
 dependencies = [
     { name = "rastervision-aws-batch", marker = "python_full_version < '3.13'" },
@@ -3161,7 +3161,7 @@ docs = [
 
 [[package]]
 name = "rastervision-aws-batch"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_aws_batch" }
 dependencies = [
     { name = "boto3", marker = "python_full_version < '3.13'" },
@@ -3176,7 +3176,7 @@ requires-dist = [
 
 [[package]]
 name = "rastervision-aws-s3"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_aws_s3" }
 dependencies = [
     { name = "boto3", marker = "python_full_version < '3.13'" },
@@ -3195,7 +3195,7 @@ requires-dist = [
 
 [[package]]
 name = "rastervision-aws-sagemaker"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_aws_sagemaker" }
 dependencies = [
     { name = "boto3", marker = "python_full_version < '3.13'" },
@@ -3212,7 +3212,7 @@ requires-dist = [
 
 [[package]]
 name = "rastervision-core"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_core" }
 dependencies = [
     { name = "boto3", marker = "python_full_version < '3.13'" },
@@ -3261,7 +3261,7 @@ requires-dist = [
 
 [[package]]
 name = "rastervision-pipeline"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_pipeline" }
 dependencies = [
     { name = "click", marker = "python_full_version < '3.13'" },
@@ -3285,7 +3285,7 @@ requires-dist = [
 
 [[package]]
 name = "rastervision-pytorch-backend"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_pytorch_backend" }
 dependencies = [
     { name = "rastervision-core", marker = "python_full_version < '3.13'" },
@@ -3302,7 +3302,7 @@ requires-dist = [
 
 [[package]]
 name = "rastervision-pytorch-learner"
-version = "0.31.2.dev0"
+version = "0.32"
 source = { editable = "rastervision_pytorch_learner" }
 dependencies = [
     { name = "albumentations", marker = "python_full_version < '3.13'" },

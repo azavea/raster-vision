@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rastervision_pipeline"
-version = "0.31.2-dev"
+version = "0.32"
 description = "The main rastervision package for configuring, defining, and running pipelines."
 authors = [{ name = "Azavea", email = "info@azavea.com" }]
 license = { text = "Apache License 2.0" }

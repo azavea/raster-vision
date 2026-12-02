@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rastervision"
-version = "0.31.2-dev"
+version = "0.32"
 description = "An open source framework for deep learning on satellite and aerial imagery."
 readme = "README.md"
 authors = [{ name = "Azavea", email = "info@azavea.com" }]
@@ -28,17 +28,17 @@ keywords = [
     "raster",
 ]
 dependencies = [
-    "rastervision_aws_batch==0.31.2-dev",
-    "rastervision_aws_s3==0.31.2-dev",
-    "rastervision_core==0.31.2-dev",
-    "rastervision_pipeline==0.31.2-dev",
-    "rastervision_pytorch_backend==0.31.2-dev",
-    "rastervision_pytorch_learner==0.31.2-dev",
+    "rastervision_aws_batch==0.32",
+    "rastervision_aws_s3==0.32",
+    "rastervision_core==0.32",
+    "rastervision_pipeline==0.32",
+    "rastervision_pytorch_backend==0.32",
+    "rastervision_pytorch_learner==0.32",
 ]
 
 [project.optional-dependencies]
 debugging = []
-full = ["rastervision_aws_sagemaker==0.31.2-dev"]
+full = ["rastervision_aws_sagemaker==0.32"]
 
 [project.urls]
 "Homepage" = "https://github.com/azavea/raster-vision"

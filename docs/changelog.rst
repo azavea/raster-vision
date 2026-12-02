@@ -2,7 +2,7 @@ CHANGELOG
 =========
 
 
-Raster Vision 0.31.2 (unreleased)
+Raster Vision 0.32
 ---------------------------------
 
 * Maintenance:

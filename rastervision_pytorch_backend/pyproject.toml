@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rastervision_pytorch_backend"
-version = "0.31.2-dev"
+version = "0.32"
 description = "A rastervision plugin that adds PyTorch backends for rastervision.core pipelines."
 authors = [{ name = "Azavea", email = "info@azavea.com" }]
 license = { text = "Apache License 2.0" }
@@ -27,9 +27,9 @@ keywords = [
     "raster",
 ]
 dependencies = [
-    "rastervision_core==0.31.2-dev",
-    "rastervision_pipeline==0.31.2-dev",
-    "rastervision_pytorch_learner==0.31.2-dev",
+    "rastervision_core==0.32",
+    "rastervision_pipeline==0.32",
+    "rastervision_pytorch_learner==0.32",
 ]
 
 [project.urls]

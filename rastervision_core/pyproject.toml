@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rastervision_core"
-version = "0.31.2-dev"
+version = "0.32"
 description = "A rastervision plugin that adds geospatial machine learning pipelines."
 authors = [{ name = "Azavea", email = "info@azavea.com" }]
 license = { text = "Apache License 2.0" }
@@ -36,7 +36,7 @@ dependencies = [
     "pyproj",
     "pystac",
     "rasterio",
-    "rastervision_pipeline==0.31.2-dev",
+    "rastervision_pipeline==0.32",
     "scikit-image",
     "scikit-learn",
     "scipy",
