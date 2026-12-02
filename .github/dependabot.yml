@@ -1,7 +1,0 @@
-# version: 2
-# updates:
-#   # Updates pyproject.toml files and uv.lock for the whole uv workspace.
-#   - package-ecosystem: "uv"
-#     directory: "/"
-#     schedule:
-#       interval: "monthly"
