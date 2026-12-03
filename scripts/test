@@ -21,38 +21,38 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 
         if [[ -n "${CI}" ]]; then
             case $COMMAND in
-                "style_tests")
-                    docker run \
-                        --rm -t \
-                        "raster-vision-${IMAGE_TYPE}" \
-                        /opt/src/scripts/style_tests
-                    ;;
-                "unit_tests")
-                    docker run \
-                        -w "/opt/src" \
-                        -v "$(pwd):/opt/src" \
-                        --rm -t \
-                        "raster-vision-${IMAGE_TYPE}" \
-                        /opt/src/scripts/unit_tests
-                    ;;
-                "integration_tests")
-                    docker run \
-                        --rm -t \
-                        "raster-vision-${IMAGE_TYPE}" \
-                        /opt/src/scripts/integration_tests
-                    ;;
-                "coverage")
-                    docker run \
-                        -w "/opt/src" \
-                        -v "$(pwd):/opt/src" \
-                        --rm -t \
-                        "raster-vision-${IMAGE_TYPE}" \
-                        coverage xml --omit=/opt/data/* --skip-empty
-                    ;;
-                *)
-                    echo "Invalid argument. Run --help for usage."
-                    exit 1
-                    ;;
+            "style_tests")
+                docker run \
+                    --rm -t \
+                    "raster-vision-${IMAGE_TYPE}" \
+                    /opt/src/scripts/style_tests
+                ;;
+            "unit_tests")
+                docker run \
+                    -w "/opt/src" \
+                    -v "$(pwd):/opt/src" \
+                    --rm -t \
+                    "raster-vision-${IMAGE_TYPE}" \
+                    /opt/src/scripts/unit_tests
+                ;;
+            "integration_tests")
+                docker run \
+                    --rm -t \
+                    "raster-vision-${IMAGE_TYPE}" \
+                    /opt/src/scripts/integration_tests
+                ;;
+            "coverage")
+                docker run \
+                    -w "/opt/src" \
+                    -v "$(pwd):/opt/src" \
+                    --rm -t \
+                    "raster-vision-${IMAGE_TYPE}" \
+                    "coverage xml --omit='/opt/data/*' --skip-empty"
+                ;;
+            *)
+                echo "Invalid argument. Run --help for usage."
+                exit 1
+                ;;
             esac
         else
             # Local test suite runs against pytorch image by default
