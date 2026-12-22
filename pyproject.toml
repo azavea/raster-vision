@@ -50,7 +50,7 @@ dev = [
     "coverage==7.2.0",
     "jupyter_contrib_nbextensions==0.7.0",
     "jupyter==1.0.0",
-    "jupyterlab==4.2.5",
+    "jupyterlab==4.5.11",
     "moto[s3]==5.0.5",
     "pyright[nodejs]==1.1.414",
     "pystac_client==0.8.3",
