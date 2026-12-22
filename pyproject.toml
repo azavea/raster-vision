@@ -46,7 +46,7 @@ full = ["rastervision_aws_sagemaker==0.31.2-dev"]
 
 [dependency-groups]
 dev = [
-    "awscli==1.33.40",
+    "awscli==1.45.28",
     "coverage==7.2.0",
     "jupyter_contrib_nbextensions==0.7.0",
     "jupyter==1.0.0",
